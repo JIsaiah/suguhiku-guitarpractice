@@ -63,7 +63,7 @@ SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDevice
     //==== 一般 ====
     themeLabel.setText ("テーマ"_jp, juce::dontSendNotification);
     addAndMakeVisible (themeLabel);
-    for (auto mode : { ColourTheme::System, ColourTheme::Light, ColourTheme::Dark })
+    for (auto mode : { ColourTheme::System, ColourTheme::Light, ColourTheme::Dark, ColourTheme::Oled })
         themeBox.addItem (ThemeManager::getColourThemeName (mode), (int) mode + 1);
     themeBox.onChange = [this] { theme.setColourTheme ((ColourTheme) (themeBox.getSelectedId() - 1)); };
     addAndMakeVisible (themeBox);
@@ -222,8 +222,8 @@ void SettingsPanel::applyHex (ColourRow& row)
 
 void SettingsPanel::showColourWheel (ColourRow& row)
 {
-    if (theme.isDeathMetal())
-        return;   // デスメタルモード中は、デスメタルの配色を使う (色は変えられない)
+    if (! isColourEditable (row))
+        return;   // デスメタルモード中・真っ黒のアクセントは、決まった色を使う (色は変えられない)
 
     auto wheel = std::make_unique<ColourWheel> (row.getCurrent());
     // 色の輪が出ている間に設定画面が閉じても、消えた画面に触らないよう SafePointer で確かめる
@@ -243,6 +243,13 @@ void SettingsPanel::showColourWheel (ColourRow& row)
     juce::CallOutBox::launchAsynchronously (std::move (wheel), target, top);
 }
 
+bool SettingsPanel::isColourEditable (const ColourRow& row) const
+{
+    if (theme.isDeathMetal())
+        return false;
+    return ! (theme.isOled() && &row == &accentRow);   // 真っ黒では、チューナーの色だけ変えられる
+}
+
 void SettingsPanel::updateColourRow (ColourRow& row)
 {
     const auto current = row.getCurrent();
@@ -252,8 +259,8 @@ void SettingsPanel::updateColourRow (ColourRow& row)
     if (! row.hex.hasKeyboardFocus (false))
         row.hex.setText (ThemeManager::toHex (current), false);
 
-    // デスメタルモード中はデスメタルの配色を使うので、色は変えられない
-    const auto editable = ! theme.isDeathMetal();
+    // デスメタルモード中はデスメタルの配色、真っ黒のアクセントは薄めのグレーを使うので、色は変えられない
+    const auto editable = isColourEditable (row);
     row.hex.setEnabled (editable);
     row.swatch.setEnabled (editable);
     row.swatch.setTooltip (editable ? "押すと、色の輪で選べます"_jp : juce::String());
@@ -288,6 +295,8 @@ void SettingsPanel::updateFromSettings()
     updateColourRow (goodRow);
     colourNote.setText (theme.isDeathMetal()
                             ? "デスメタルモード中は、デスメタルの配色を使います。色を変えるには、モードを切ってください。"_jp
+                            : theme.isOled()
+                            ? "真っ黒のテーマでは、アクセントは目にやさしい薄めのグレーに決まっています (変えられません)。チューナーの色は変えられます。"_jp
                             : "色の見本を押すと、色の輪で選べます (動かすと、すぐ画面に反映します)。「#RRGGBB」でも入力できます。背景と文字の色は、読みやすさを保つため変えられません。"_jp,
                         juce::dontSendNotification);
 

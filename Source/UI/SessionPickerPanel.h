@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Icons.h"
 #include "../Model/SessionStore.h"
 
 // セットリストに曲を追加するパネル (setlist-mode.md 4.4)
@@ -42,5 +43,5 @@ private:
     std::function<int (const juce::String&)> countOf;
 
     juce::ListBox listBox { {}, this };
-    juce::TextButton closeButton;
+    BackButton closeButton;   // 題の左の戻る矢印 (アプリ共通)
 };

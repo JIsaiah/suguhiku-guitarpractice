@@ -50,10 +50,6 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     savedTempoOrigin = session.tempoOrigin;
 
     //==== 上部 ====
-    backButton.setFrameless (true);
-    backButton.setIconScale (0.5f);
-    backButton.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    backButton.setTooltip ("一覧に戻る"_jp);
     saveButton.setTooltip ("保存 (Ctrl+S)"_jp);
     saveButton.setIconScale (0.5f);
     settingsButton.setTooltip ("設定"_jp);

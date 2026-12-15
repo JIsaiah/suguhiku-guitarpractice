@@ -65,6 +65,7 @@ private:
     void setUpColourRow (ColourRow& row, const juce::String& name);
     void applyHex (ColourRow& row);
     void updateColourRow (ColourRow& row);
+    bool isColourEditable (const ColourRow& row) const;   // 色を変えられるか (デスメタル・真っ黒のアクセントは不可)
     void showColourWheel (ColourRow& row);   // 見本の下に色の輪を出す。動かすと、その色をすぐ画面に反映する
 
     AppSettings& settings;

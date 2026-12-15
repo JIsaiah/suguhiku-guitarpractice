@@ -8,8 +8,9 @@
 
 enum class ThemeMode { Normal, DeathMetal };
 
-// 通常モードのテーマ (設計書 v0.7 4.7: 既定は Windows のテーマに従い、手動でも切り替えられる)
-enum class ColourTheme { System, Light, Dark };
+// 通常モードのテーマ (設計書 v0.7 4.7: 既定は Windows のテーマに従い、手動でも切り替えられる)。
+// Oled: 真っ黒 (OLED の画面・深夜の練習。作者の指示)。アクセントは薄めのグレーで、設定のアクセントの色は使わない
+enum class ColourTheme { System, Light, Dark, Oled };
 
 // 見た目を管理する (death-metal-mode.md 4.1、設計書 v0.7 4.7)
 // - テーマ (Windows に合わせる／ライト／ダーク) と、デスメタルモードの有無を、アプリの設定ファイルに保存する
@@ -28,7 +29,8 @@ public:
 
     ColourTheme getColourTheme() const noexcept { return colourTheme; }
     void setColourTheme (ColourTheme newTheme);
-    bool isDarkActive() const;   // 実際に使っているのがダークか (System のときは Windows の設定)
+    bool isDarkActive() const;   // 実際に使っているのがダーク (か真っ黒) か (System のときは Windows の設定)
+    bool isOled() const noexcept { return mode == ThemeMode::Normal && colourTheme == ColourTheme::Oled; }
     static juce::String getColourThemeName (ColourTheme theme);
 
     const Palette& getPalette() const noexcept { return palette; }

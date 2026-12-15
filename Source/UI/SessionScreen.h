@@ -298,7 +298,7 @@ private:
     TempoOrigin savedTempoOrigin = TempoOrigin::manual;
 
     // 上部
-    IconButton backButton { Icons::back };   // 一覧に戻る (枠のない矢印のアイコン。作者の指示)
+    BackButton backButton { "一覧に戻る"_jp };   // 一覧に戻る (アプリ共通の戻る矢印。前の 7 割の大きさ。作者の指示)
     IconButton saveButton { Icons::save };     // 保存 (アイコン。作者の指示。未保存の変更があると右上に印)
     IconButton settingsButton { Icons::settings };   // 設定 (歯車の正方形のボタン。一覧画面と同じ。作者の指示)
     juce::Label titleLabel, statusLabel;

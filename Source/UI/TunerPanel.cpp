@@ -36,10 +36,6 @@ namespace
 TunerPanel::TunerPanel (AudioEngine& e)
     : engine (e)
 {
-    closeButton.setFrameless (true);
-    closeButton.setIconScale (0.5f);
-    closeButton.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    closeButton.setTooltip ("閉じる (Esc)"_jp);
     closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
     addAndMakeVisible (closeButton);
 
@@ -234,5 +230,5 @@ void TunerPanel::paint (juce::Graphics& g)
 
 void TunerPanel::resized()
 {
-    closeButton.setBounds (8, 8, 36, 36);   // ウィンドウの左上 (作者の指示)
+    closeButton.setBounds (8, 8, BackButton::size, BackButton::size);   // ウィンドウの左上 (作者の指示)
 }

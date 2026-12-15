@@ -42,5 +42,5 @@ private:
     // 表示する位置は、目標の値へ少しずつ近づける (数字がちらつかないように)
     double targetCents = 0.0, shownCents = 0.0;
 
-    IconButton closeButton { Icons::back };   // 左上の戻る矢印 (作者の指示。Esc でも閉じる: SessionScreen::keyPressed)
+    BackButton closeButton;   // 左上の戻る矢印 (作者の指示。Esc でも閉じる: SessionScreen::keyPressed)
 };

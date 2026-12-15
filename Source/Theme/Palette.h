@@ -77,6 +77,18 @@ struct Palette
         return p;
     }
 
+    // 真っ黒 (OLED・深夜の練習。作者の指示): トークンの oled の色。アクセントは薄めのグレーのまま (設定の色は使わない)。
+    // まぶしくないよう、選んでいる行・再生済みの部分・チューナーの「合っている」も控えめにする
+    static Palette oled (std::optional<juce::Colour> goodOverride = std::nullopt)
+    {
+        auto p = fromTokens (DesignTokens::oled, std::nullopt, goodOverride);
+        p.listSelection    = p.accent.withAlpha (0.18f);
+        p.timelineProgress = p.accent.withAlpha (0.55f);
+        if (! goodOverride.has_value())
+            p.good = juce::Colour (0xff2f7d52);   // 暗めの緑 (チューナーの「合っている」は色だけでなく形でも示す)
+        return p;
+    }
+
     // デスメタルモード: 黒・暗赤・灰 (death-metal-mode.md 4.2)
     static Palette deathMetal()
     {

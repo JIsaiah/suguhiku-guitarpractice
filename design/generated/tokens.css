@@ -60,3 +60,14 @@
   --color-border: #2B2D31;
   --shadow: 0 2px 10px rgba(10, 11, 12, 0.502);
 }
+
+:root[data-theme="oled"] {
+  --color-background: #000000;
+  --color-surface: #080808;
+  --color-text: #A3A3A3;
+  --color-text-muted: #7A7A7A;
+  --color-accent: #808080;
+  --color-on-accent: #000000;
+  --color-border: #1A1A1A;
+  --shadow: 0 0px 0px rgba(0, 0, 0, 0.000);
+}

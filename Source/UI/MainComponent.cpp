@@ -91,7 +91,7 @@ void MainComponent::showList()
 {
     auto screen = std::make_unique<SessionListScreen> (library, setlistStore, theme, settings);
 
-    screen->onNewSession = [this] { navigate ([] (MainComponent& m) { m.showSetup(); }); };
+    screen->onNewSession = [this] { showSetup(); };   // 一覧の上に重ねるポップアップ (画面は切り替えない)
     screen->onOpenSettings = [this] { openSettings(); };
     // ここでは読むだけ。最後に開いた日時は、確かめて開くと決めてから記録する (openSessionLater)
     screen->onOpenSession = [this] (const juce::String& id)
@@ -351,13 +351,22 @@ void MainComponent::connectSetlist (SessionScreen& screen, const juce::String& s
     };
 }
 
+// 新しいセッション: 一覧の上に重ねるポップアップ (作者の指示: 新しい画面にせず、曲の詳細の編集と同じような形)。
+// 戻る矢印・キャンセル・Esc・後ろのクリックで閉じる。「練習を始める」で閉じて、練習画面へ
 void MainComponent::showSetup()
 {
-    auto screen = std::make_unique<SessionSetupScreen> (scoreViewer);   // タブ譜のテンポなどを読むのに使う (画面には出さない)
+    auto* setup = new SessionSetupScreen (scoreViewer);   // タブ譜のテンポなどを読むのに使う (画面には出さない)
+    setup->setSize (SessionSetupScreen::preferredWidth, SessionSetupScreen::preferredHeight);
+    auto* overlay = new AppPanelOverlay ("新しいセッション"_jp, setup,
+                                         SessionSetupScreen::preferredWidth, SessionSetupScreen::preferredHeight);
+    const juce::Component::SafePointer<AppPanelOverlay> safeOverlay (overlay);
 
-    screen->onCancel = [this] { navigate ([] (MainComponent& m) { m.showList(); }); };
-    screen->onStart = [this] (Session session)
+    setup->onCancel = [safeOverlay] { if (safeOverlay != nullptr) safeOverlay->close(); };
+    setup->onStart = [this, safeOverlay] (Session session)
     {
+        if (safeOverlay != nullptr)
+            safeOverlay->close();
+
         navigate ([session] (MainComponent& m) mutable
         {
             // 一覧でフォルダを選んでいたら、そのフォルダに入れる (戻ったときに、作ったセッションが見えるように)
@@ -374,7 +383,12 @@ void MainComponent::showSetup()
         });
     };
 
-    setScreen (std::move (screen));
+    overlay->showOver (this);   // 閉じると消える
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<SessionSetupScreen> (setup)]
+    {
+        if (safe != nullptr)
+            safe->focusTitle();
+    });
 }
 
 void MainComponent::showSession (Session session, SessionOpenContext context, PlaybackSettingsResolver resolver)

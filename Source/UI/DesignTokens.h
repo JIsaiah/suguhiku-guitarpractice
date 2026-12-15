@@ -46,7 +46,19 @@ namespace DesignTokens
         2,
         10 };
 
-    inline const Theme* const allThemes[] { &light, &dark };
+    inline const Theme oled { "oled",
+        juce::Colour (0xff000000),  // background
+        juce::Colour (0xff080808),  // surface
+        juce::Colour (0xffa3a3a3),  // text
+        juce::Colour (0xff7a7a7a),  // textMuted
+        juce::Colour (0xff808080),  // accent
+        juce::Colour (0xff000000),  // onAccent
+        juce::Colour (0xff1a1a1a),  // border
+        juce::Colour (0x00000000),
+        0,
+        0 };
+
+    inline const Theme* const allThemes[] { &light, &dark, &oled };
 
     // 名前からテーマを探す。見つからなければ最初のテーマ
     inline const Theme& findTheme (const juce::String& name)

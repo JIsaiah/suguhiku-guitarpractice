@@ -245,16 +245,19 @@ void ScoreViewer::setColours (const Palette& p)
                                    [] (const juce::var& c) { return c["type"] == "colours"; }),
                    pending.end());
 
-    // 楽譜は紙に近い見た目にする: ライトなら白い背景に黒い音符、ダークなら暗い背景に白い音符
+    // 楽譜は紙に近い見た目にする: ライトなら白い背景に黒い音符、ダークなら暗い背景に白い音符。
+    // 真っ黒のテーマ (背景が黒) では、音符も白でなくテーマの文字の色 (グレー) にし、PDF の白い紙も暗くする
     const bool dark = p.background.getPerceivedBrightness() < 0.5f;
+    const bool black = p.background.getPerceivedBrightness() < 0.01f && p.accent.getSaturation() < 0.05f;
     const auto background = dark ? p.panel : juce::Colours::white;
-    const auto notes = dark ? juce::Colours::white : juce::Colours::black;
+    const auto notes = black ? p.text : dark ? juce::Colours::white : juce::Colours::black;
 
     send (makeCommand ("colours", { { "background", css (background) },
                                     { "text", css (notes) },
                                     { "muted", css (notes.interpolatedWith (background, 0.35f)) },
                                     { "line", css (notes.interpolatedWith (background, 0.55f)) },
-                                    { "accent", css (p.accent) } }));
+                                    { "accent", css (p.accent) },
+                                    { "dimPdf", black } }));
 }
 
 void ScoreViewer::setEqualBarWidths (bool equal)

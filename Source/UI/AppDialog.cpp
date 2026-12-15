@@ -366,7 +366,6 @@ void AppDialog::showMessageBoxAsync (juce::MessageBoxIconType iconType, const ju
 AppPanelOverlay::AppPanelOverlay (const juce::String& title, juce::Component* c, int width, int height)
     : titleText (title), content (c), contentWidth (width), contentHeight (height)
 {
-    closeButton.setButtonText ("閉じる"_jp);
     closeButton.onClick = [this] { close(); };
     addAndMakeVisible (closeButton);
     addAndMakeVisible (*content);
@@ -402,7 +401,8 @@ void AppPanelOverlay::mouseDown (const juce::MouseEvent& e)
 void AppPanelOverlay::paint (juce::Graphics& g)
 {
     AppOverlay::paint (g);
-    auto bar = getBox().removeFromTop (titleHeight).reduced (20, 0);
+    auto bar = getBox().removeFromTop (titleHeight).reduced (12, 0);
+    bar.removeFromLeft (BackButton::size + 4);   // 戻る矢印の右に題
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
     g.drawText (titleText, bar, juce::Justification::centredLeft, true);
@@ -418,7 +418,7 @@ juce::Rectangle<int> AppPanelOverlay::getBox() const
 
 void AppPanelOverlay::layoutBox (juce::Rectangle<int> box)
 {
-    auto bar = box.removeFromTop (titleHeight).reduced (12, 6);
-    closeButton.setBounds (bar.removeFromRight (100));
+    auto bar = box.removeFromTop (titleHeight).reduced (12, 0);
+    closeButton.setBounds (bar.removeFromLeft (BackButton::size).withSizeKeepingCentre (BackButton::size, BackButton::size));
     content->setBounds (box.reduced (1, 1));
 }

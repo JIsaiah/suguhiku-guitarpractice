@@ -75,7 +75,6 @@ ToneDetailPanel::ToneDetailPanel (AudioEngine& e, Session& s)
     audioSettingsButton.setButtonText ("オーディオ設定…"_jp);
     audioSettingsButton.setTooltip ("ASIO の選択、入力チャンネル、サンプルレート、バッファの大きさ"_jp);
     audioSettingsButton.onClick = [this] { if (onOpenAudioSettings != nullptr) onOpenAudioSettings(); };
-    closeButton.setButtonText ("閉じる"_jp);
     closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
 
     statusLabel.setMinimumHorizontalScale (1.0f);
@@ -261,7 +260,8 @@ void ToneDetailPanel::paint (juce::Graphics& g)
 
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (font (18.0f, juce::Font::bold));
-    g.drawText ("音色の設定"_jp, getLocalBounds().reduced (24, 16).removeFromTop (28), juce::Justification::centredLeft);
+    g.drawText ("音色の設定"_jp, getLocalBounds().reduced (24, 16).removeFromTop (28).withTrimmedLeft (BackButton::size - 8),
+                juce::Justification::centredLeft);   // 戻る矢印の右
 
     // メーター
     const auto drawMeter = [&] (juce::Rectangle<int> area, const juce::String& name, float levelDb, bool clipped)
@@ -295,6 +295,8 @@ void ToneDetailPanel::paint (juce::Graphics& g)
 void ToneDetailPanel::resized()
 {
     auto area = getLocalBounds().reduced (24, 16);
+    // 見出しの左に戻る矢印 (矢印の絵が題の文字の頭とそろうよう、少し左へ出す)
+    closeButton.setBounds (area.getX() - 12, area.getY() + 14 - BackButton::size / 2, BackButton::size, BackButton::size);
     area.removeFromTop (36);   // 見出し
 
     constexpr int labelWidth = 170, buttonWidth = 76, rowHeight = 32;
@@ -330,7 +332,6 @@ void ToneDetailPanel::resized()
     outputMeterArea = area.removeFromTop (24);
 
     auto buttons = area.removeFromBottom (36);
-    closeButton.setBounds (buttons.removeFromRight (110));
     audioSettingsButton.setBounds (buttons.removeFromLeft (160));
 
     area.removeFromBottom (8);

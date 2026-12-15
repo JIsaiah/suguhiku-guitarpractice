@@ -146,7 +146,8 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 
     const auto label = getButtonText();
     const auto font = lf.getTextButtonFont (*this, getHeight());
-    const auto iconSize = icon != nullptr ? juce::jmin ((float) getHeight() * iconScale, (float) getWidth() - 8.0f) : 0.0f;
+    const auto wanted = iconPixels > 0.0f ? iconPixels : (float) getHeight() * iconScale;
+    const auto iconSize = icon != nullptr ? juce::jmin (wanted, (float) getWidth() - 8.0f) : 0.0f;
 
     float textWidth = 0.0f;
     if (label.isNotEmpty())

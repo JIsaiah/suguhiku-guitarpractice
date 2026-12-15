@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Icons.h"
 
 // アプリの中に重ねて出す画面の土台 (作者の指示: 別のウィンドウで開かない。アプリ全体をそうする)。
 //
@@ -105,7 +106,7 @@ private:
 
 //==============================================================================
 // 設定・動作ログなど、中身のある画面を、アプリの中に重ねて出す (前は別のウィンドウ = DialogWindow)。
-// 上に題と「閉じる」、その下に中身。Esc・「閉じる」・後ろ (暗いところ) のクリックで閉じる
+// 上に戻る矢印と題 (矢印は題の左。アプリ共通の BackButton)、その下に中身。Esc・矢印・後ろ (暗いところ) のクリックで閉じる
 class AppPanelOverlay final : public AppOverlay
 {
 public:
@@ -115,15 +116,15 @@ public:
     bool keyPressed (const juce::KeyPress& key) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void paint (juce::Graphics& g) override;
+    void close();   // 閉じる (次のメッセージで。中身のボタンからも呼べる)
 
 private:
     juce::Rectangle<int> getBox() const override;
     void layoutBox (juce::Rectangle<int> box) override;
-    void close();
 
     juce::String titleText;
     std::unique_ptr<juce::Component> content;
-    juce::TextButton closeButton;
+    BackButton closeButton;
     int contentWidth, contentHeight;
     static constexpr int titleHeight = 44;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Icons.h"
 #include "../Audio/AudioEngine.h"
 #include "../Model/Session.h"
 
@@ -39,7 +40,8 @@ private:
     juce::Label ampLabel, ampName, cabinetLabel, cabinetName, inputLabel, gateLabel, statusLabel, deviceLabel;
     juce::TextButton ampChooseButton, ampClearButton, cabinetChooseButton, cabinetClearButton;
     juce::Slider inputSlider, gateSlider;
-    juce::TextButton audioSettingsButton, closeButton;
+    juce::TextButton audioSettingsButton;
+    BackButton closeButton;   // 題の左の戻る矢印 (アプリ共通)
 
     // メーター (dB)。表示は、上がるときはすぐ、下がるときはゆっくり
     float inputLevelDb = -60.0f, outputLevelDb = -60.0f;

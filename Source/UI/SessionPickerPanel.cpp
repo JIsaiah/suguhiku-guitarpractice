@@ -8,7 +8,6 @@ SessionPickerPanel::SessionPickerPanel()
     listBox.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     addAndMakeVisible (listBox);
 
-    closeButton.setButtonText ("閉じる"_jp);
     closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
     addAndMakeVisible (closeButton);
 }
@@ -80,7 +79,8 @@ void SessionPickerPanel::paint (juce::Graphics& g)
     auto header = getLocalBounds().reduced (16, 0).removeFromTop (72);
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (17.0f, juce::Font::bold)));
-    g.drawText ("「"_jp + targetName + "」に追加"_jp, header.removeFromTop (44), juce::Justification::bottomLeft, true);
+    g.drawText ("「"_jp + targetName + "」に追加"_jp, header.removeFromTop (44).withTrimmedLeft (BackButton::size - 8),
+                juce::Justification::bottomLeft, true);   // 戻る矢印の右
 
     g.setColour (findColour (ThemeColourIds::textMuted));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
@@ -93,9 +93,9 @@ void SessionPickerPanel::paint (juce::Graphics& g)
 
 void SessionPickerPanel::resized()
 {
+    // 題 (下寄せで y 44 まで) の左に戻る矢印
+    closeButton.setBounds (4, 44 - 11 - BackButton::size / 2, BackButton::size, BackButton::size);
     auto area = getLocalBounds().reduced (8);
     area.removeFromTop (72);
-    closeButton.setBounds (area.removeFromBottom (48).reduced (8, 4));
-    area.removeFromBottom (4);
     listBox.setBounds (area);
 }

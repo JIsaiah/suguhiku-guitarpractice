@@ -17,5 +17,12 @@
 | dark | onAccent `#121315` | accent `#F0A43A` | 8.92:1 | 4.5:1 | OK | アクセントの塗りの上の文字 |
 | dark | accent `#F0A43A` | background `#121315` | 8.92:1 | 3.0:1 | OK | 大きな文字と塗りにだけ使う |
 | dark | accent `#F0A43A` | surface `#1B1C1F` | 8.18:1 | 3.0:1 | OK | 大きな文字と塗りにだけ使う |
+| oled | text `#A3A3A3` | background `#000000` | 8.33:1 | 4.5:1 | OK |  |
+| oled | text `#A3A3A3` | surface `#080808` | 7.94:1 | 4.5:1 | OK |  |
+| oled | textMuted `#7A7A7A` | background `#000000` | 4.89:1 | 4.5:1 | OK |  |
+| oled | textMuted `#7A7A7A` | surface `#080808` | 4.67:1 | 4.5:1 | OK |  |
+| oled | onAccent `#000000` | accent `#808080` | 5.32:1 | 4.5:1 | OK | アクセントの塗りの上の文字 |
+| oled | accent `#808080` | background `#000000` | 5.32:1 | 3.0:1 | OK | 大きな文字と塗りにだけ使う |
+| oled | accent `#808080` | surface `#080808` | 5.07:1 | 3.0:1 | OK | 大きな文字と塗りにだけ使う |
 
 基準: 普通の文字は 4.5:1、大きな文字と塗りは 3:1 (WCAG 2.1 AA)。

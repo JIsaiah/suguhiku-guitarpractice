@@ -151,7 +151,8 @@ private:
 //
 // 細かい調整 (拡大モード): バーをダブルクリックして、2回目を押したままにする (0.35 秒) と、
 // 針のまわり (前後 2 秒) を拡大する。そのまま左右に動かすと、ミリ秒単位で位置を決められ、離すとそこへ移動する。
-// メトロノームの開始位置などを、正確に決めるため (作者の指示)
+// メトロノームの開始位置などを、正確に決めるため (作者の指示)。
+// 針をバーの端に 0.5 秒以上くっつけておくと、拡大した範囲が少しずつその向きへずれる (範囲の外も調整できる。作者の指示)
 class TimelineView final : public juce::Component,
                            private juce::Timer
 {
@@ -203,6 +204,8 @@ public:
 
     static constexpr double zoomSpanSeconds = 4.0;   // 拡大したときに見せる範囲 (針の前後 2 秒)
     static constexpr double holdMs = 350.0;          // ダブルクリックの2回目を、これだけ押し続けると拡大
+    static constexpr double edgeHoldMs = 500.0;      // 拡大中、針をバーの端にこれだけ置くと、範囲をずらし始める
+    static constexpr double edgeScrollPerSecond = 1.0;   // ずらす速さ (曲の秒 / 1 秒)。少しずつ (前後 4 秒の範囲の 1/4)
 
     void setState (double positionSeconds, double lengthSeconds, double loopStart, double loopEnd, bool loopOn)
     {
@@ -303,7 +306,10 @@ public:
         const bool grabbing = dragging || nearKnob;
         const auto needleWidth = grabbing ? 6.0f : (active ? 4.0f : 2.0f);
         const auto needleHeight = grabbing ? (float) getHeight() - 2.0f : (active ? 28.0f : 20.0f);
-        const auto needle = juce::Rectangle<float> (needleWidth, needleHeight).withCentre ({ xFor (shown), area.getCentreY() });
+        // 針はバーの外へはみ出さない (曲の頭・終わりでも、針の幅の分だけ内側に置く。作者の指示)
+        const auto needleX = juce::jlimit (area.getX() + needleWidth * 0.5f, area.getRight() - needleWidth * 0.5f, xFor (shown));
+        const auto needle = juce::Rectangle<float> (needleWidth, juce::jmin (needleHeight, (float) getHeight()))
+                                .withCentre ({ needleX, area.getCentreY() });
 
         if (active)
         {
@@ -413,6 +419,7 @@ public:
         if (! isEnabled())
         {
             dragging = zoomed = waitingForHold = false;
+            edgeSinceMs = -1.0;
             stopTimer();
             repaint();
         }
@@ -433,6 +440,8 @@ public:
         if (! dragging && ! zoomed)
             return;
 
+        stopTimer();          // 端でずらす動きも止める
+        edgeSinceMs = -1.0;
         dragging = zoomed = false;
         position = dragSeconds;   // 次の位置の報告が届くまで、離した位置を表示しておく
         if (onSeek != nullptr)
@@ -453,8 +462,15 @@ public:
 
 private:
     // ダブルクリックの2回目を押し続けた: 針のまわりを拡大する
+    // 拡大中は、端でずらすために 30 回/秒で呼ぶ (scrollAtEdge)
     void timerCallback() override
     {
+        if (zoomed)
+        {
+            scrollAtEdge();
+            return;
+        }
+
         stopTimer();
         if (! waitingForHold)
             return;
@@ -462,11 +478,46 @@ private:
         waitingForHold = false;
         zoomed = true;
         fineDrag = false;
+        edgeSinceMs = -1.0;
 
         // 針は、マウスのところ (作者の指示)。拡大しても針がカーソルの真下に来るように、拡大の範囲を決める
         const auto mouseX = getMouseXYRelative().x;
         dragSeconds = secondsAt (mouseX);
         alignZoomTo (dragSeconds, mouseX);
+        startTimerHz (30);
+        repaint();
+    }
+
+    // 拡大中、マウス (針) をバーの端 (か、その外) に 0.5 秒以上置いていたら、範囲を少しずつその向きへずらす。
+    // 針は端に残ったまま、指している時刻が進む (戻る)。曲の頭・終わりまで来たら止まる。Shift の細かい調整中はしない
+    void scrollAtEdge()
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        const auto bar = getBarArea();
+        const auto x = getMouseXYRelative().x;
+        const int direction = fineDrag ? 0 : x <= bar.getX() + 2 ? -1 : x >= bar.getRight() - 2 ? 1 : 0;
+
+        if (direction == 0 || length <= 0.0)
+        {
+            edgeSinceMs = -1.0;
+            return;
+        }
+
+        if (edgeSinceMs < 0.0)
+        {
+            edgeSinceMs = lastEdgeTickMs = now;
+            return;
+        }
+
+        const auto elapsed = (now - lastEdgeTickMs) / 1000.0;
+        lastEdgeTickMs = now;
+        if (now - edgeSinceMs < edgeHoldMs)
+            return;
+
+        // 針の時刻をずらし、範囲も同じだけずらす (針は端のまま)
+        const auto before = dragSeconds;
+        dragSeconds = juce::jlimit (0.0, length, dragSeconds + direction * edgeScrollPerSecond * elapsed);
+        zoomStart += dragSeconds - before;
         repaint();
     }
 
@@ -525,7 +576,8 @@ private:
             drawMarker (g, xAt (markerSeconds), area.getCentreY() - 6.0f);
 
         // 針
-        const auto needle = juce::Rectangle<float> (3.0f, area.getHeight()).withCentre ({ xAt (dragSeconds), area.getCentreY() });
+        const auto needleX = juce::jlimit (area.getX() + 1.5f, area.getRight() - 1.5f, xAt (dragSeconds));   // 枠からはみ出さない
+        const auto needle = juce::Rectangle<float> (3.0f, area.getHeight()).withCentre ({ needleX, area.getCentreY() });
         g.setColour (accent);
         g.fillRoundedRectangle (needle, 1.5f);
 
@@ -536,7 +588,7 @@ private:
         g.drawFittedText (formatTimeMs (dragSeconds), timeArea.removeFromTop (getHeight() * 2 / 3), juce::Justification::centredRight, 1);
         g.setColour (text.withAlpha (0.6f));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (11.0f)));
-        g.drawFittedText ("左右で調整 (Shift で細かく)・離すと移動"_jp, timeArea, juce::Justification::centredRight, 1);
+        g.drawFittedText ("左右で調整 (Shift で細かく・端で止めると先へ)・離すと移動"_jp, timeArea, juce::Justification::centredRight, 1);
     }
 
     // 目印 (小さな下向きの三角): メトロノームの開始位置
@@ -590,6 +642,7 @@ private:
     bool waitingForHold = false, zoomed = false, fineDrag = false;
     int holdStartX = 0;
     double zoomStart = 0.0, zoomAnchorSeconds = 0.0;
+    double edgeSinceMs = -1.0, lastEdgeTickMs = 0.0;   // 針を端に置き始めた時刻 (-1 = 端にいない)
 };
 
 // ずらしの操作: 「◀ -10 ms」[値]「+10 ms ▶」

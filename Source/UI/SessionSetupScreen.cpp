@@ -15,10 +15,6 @@ namespace
 SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     : scoreReader (reader)
 {
-    heading.setText ("新しいセッション"_jp, juce::dontSendNotification);
-    heading.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-    addAndMakeVisible (heading);
-
     // 左の項目には番号を付けない (作者の指示)
     titleLabel.setText ("曲名"_jp, juce::dontSendNotification);
     sourceLabel.setText ("音源"_jp, juce::dontSendNotification);
@@ -37,7 +33,14 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     tuningEditor.setTextToShowWhenEmpty ("例: E Standard、Drop D。タブ譜から自動で入ります"_jp, juce::Colours::grey);
     tuningEditor.onTextChange = [this] { session.tuning = tuningEditor.getText().trim(); };
     for (auto* editor : { &titleEditor, &artistEditor, &tuningEditor })
+    {
+        editor->setJustification (juce::Justification::centredLeft);   // 文字を高さの真ん中に (ほかの入力画面と同じ)
+        editor->onEscapeKey = [this] { if (onCancel != nullptr) onCancel(); };   // Esc で閉じる (入力欄がキーを受け取るため)
+        editor->onReturnKey = [this] { if (startButton.isEnabled()) startButton.triggerClick(); };   // Enter で始める
         addAndMakeVisible (editor);
+    }
+    sourceValue.setMinimumHorizontalScale (1.0f);
+    scoreValue.setMinimumHorizontalScale (1.0f);
 
     sourceFileButton.setButtonText ("ファイルを選ぶ…"_jp);
     youtubeButton.setButtonText ("YouTube の URL を貼り付け"_jp);
@@ -206,15 +209,18 @@ void SessionSetupScreen::updateState()
 {
     switch (session.sourceType)
     {
-        case SourceType::local:   sourceValue.setText (session.sourcePath, juce::dontSendNotification); break;
+        case SourceType::local:   sourceValue.setText (juce::File (session.sourcePath).getFileName(), juce::dontSendNotification); break;
         case SourceType::youtube: sourceValue.setText ("YouTube: "_jp + session.youtubeUrl, juce::dontSendNotification); break;
         case SourceType::none:    sourceValue.setText ("(なし)"_jp, juce::dontSendNotification); break;
     }
 
+    // ポップアップは幅が狭いので、ファイル名だけ出す (場所はツールチップ)
+    sourceValue.setTooltip (session.sourceType == SourceType::local ? session.sourcePath : session.youtubeUrl);
     scoreValue.setText (session.scorePath.isEmpty() ? "(なし)"_jp
                         : session.hasPdfBacking() ? "リード: "_jp + juce::File (session.scorePath).getFileName()
                                                     + "　バッキング: "_jp + juce::File (session.pdfBackingPath).getFileName()
-                        : session.scorePath, juce::dontSendNotification);
+                        : juce::File (session.scorePath).getFileName(), juce::dontSendNotification);
+    scoreValue.setTooltip (session.scorePath);
 
     // 必須は曲名だけ (作者の指示)。音源もタブ譜も無いまま作ると、練習画面のタブ譜の枠で選んでもらう
     startButton.setEnabled (session.title.isNotEmpty());
@@ -225,20 +231,15 @@ void SessionSetupScreen::updateState()
     startButton.setToggleState (session.title.isNotEmpty(), juce::dontSendNotification);
 }
 
-void SessionSetupScreen::paint (juce::Graphics& g)
-{
-    g.fillAll (getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
-}
-
 void SessionSetupScreen::resized()
 {
-    auto area = getLocalBounds().reduced (24);
-    heading.setBounds (area.removeFromTop (44));
-    area.removeFromTop (16);
+    // ポップアップの中 (背景はポップアップの箱が描く)
+    auto area = getLocalBounds().reduced (24, 18);
 
-    constexpr int labelWidth = 160;
-    constexpr int rowHeight = 36;
-    constexpr int gap = 14;
+    constexpr int labelWidth = 120;
+    constexpr int rowHeight = 34;
+    constexpr int gap = 10;
+    const int editorWidth = area.getWidth() - labelWidth;
 
     const auto nextRow = [&] (juce::Label& label)
     {
@@ -248,34 +249,34 @@ void SessionSetupScreen::resized()
         return row;
     };
 
-    titleEditor.setBounds (nextRow (titleLabel).removeFromLeft (480));
-    artistEditor.setBounds (nextRow (artistLabel).removeFromLeft (480));
+    titleEditor.setBounds (nextRow (titleLabel).removeFromLeft (editorWidth));
+    artistEditor.setBounds (nextRow (artistLabel).removeFromLeft (editorWidth));
 
     auto sourceRow = nextRow (sourceLabel);
-    sourceFileButton.setBounds (sourceRow.removeFromLeft (160));
+    sourceFileButton.setBounds (sourceRow.removeFromLeft (140));
     sourceRow.removeFromLeft (8);
-    youtubeButton.setBounds (sourceRow.removeFromLeft (240));
+    youtubeButton.setBounds (sourceRow.removeFromLeft (220));
     sourceRow.removeFromLeft (12);
     sourceValue.setBounds (sourceRow);
 
     auto scoreRow = nextRow (scoreLabel);
-    scoreFileButton.setBounds (scoreRow.removeFromLeft (160));
+    scoreFileButton.setBounds (scoreRow.removeFromLeft (140));
     scoreRow.removeFromLeft (8);
     scoreClearButton.setBounds (scoreRow.removeFromLeft (80));
     scoreRow.removeFromLeft (12);
     scoreValue.setBounds (scoreRow);
 
     auto bpmRow = nextRow (bpmLabel);
-    bpmSlider.setBounds (bpmRow.removeFromLeft (360));
-    bpmRow.removeFromLeft (8);
-    tapButton.setBounds (bpmRow.removeFromLeft (100));
-    bpmRow.removeFromLeft (12);
-    bpmNote.setBounds (bpmRow);
+    tapButton.setBounds (bpmRow.removeFromRight (90));
+    bpmRow.removeFromRight (8);
+    bpmSlider.setBounds (bpmRow);
+    // BPM の案内 (タブ譜から入れた・テンポが無い) は、BPM の下の行に小さく
+    bpmNote.setBounds (area.removeFromTop (20).withTrimmedLeft (labelWidth).translated (0, -gap + 2));
 
-    tuningEditor.setBounds (nextRow (tuningLabel).removeFromLeft (480));
+    tuningEditor.setBounds (nextRow (tuningLabel).removeFromLeft (editorWidth));
 
-    auto buttons = getLocalBounds().reduced (24).removeFromBottom (48);
-    startButton.setBounds (buttons.removeFromRight (200));
+    auto buttons = getLocalBounds().reduced (24, 18).removeFromBottom (40);
+    startButton.setBounds (buttons.removeFromRight (180));
     buttons.removeFromRight (12);
-    cancelButton.setBounds (buttons.removeFromRight (140));
+    cancelButton.setBounds (buttons.removeFromRight (130));
 }

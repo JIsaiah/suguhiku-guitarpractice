@@ -273,10 +273,12 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     << ((box != nullptr && juce::exactlyEqual (afterBox, 150.0) && juce::exactlyEqual (afterSlider, 100.0)) ? " OK" : " NG") << "\n";
             }
 
-            for (auto colour : { ColourTheme::Light, ColourTheme::Dark })
+            // 真っ黒 (OLED・深夜) も同じ画面を撮る (作者の指示で足したテーマ)
+            for (auto colour : { ColourTheme::Light, ColourTheme::Dark, ColourTheme::Oled })
             {
                 theme.setColourTheme (colour);
-                const juce::String suffix = colour == ColourTheme::Light ? "_light.png" : "_dark.png";
+                const juce::String suffix = colour == ColourTheme::Light ? "_light.png"
+                                          : colour == ColourTheme::Oled  ? "_oled.png" : "_dark.png";
 
                 SessionListScreen list (library, setlistStore, theme, listSettings);
                 list.showTab (SessionListScreen::Tab::sessions);
@@ -374,8 +376,12 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
 
                 // 新しいセッションを作る画面
                 {
-                    SessionSetupScreen setup (scoreViewer);
-                    snap (setup, 1280, 800, "setup" + suffix);
+                    // 新しいセッションのポップアップ (一覧の上に重ねる。作者の指示)
+                    auto* setup = new SessionSetupScreen (scoreViewer);
+                    setup->setSize (SessionSetupScreen::preferredWidth, SessionSetupScreen::preferredHeight);
+                    AppPanelOverlay setupOverlay ("新しいセッション"_jp, setup,
+                                                  SessionSetupScreen::preferredWidth, SessionSetupScreen::preferredHeight);
+                    snap (setupOverlay, 1280, 800, "setup" + suffix);
                 }
 
                 // セットリストから開いたとき (速度・ループに「セトリ専用」)
@@ -401,6 +407,14 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
 
                 SettingsPanel panel (appSettings, theme, engine.getDeviceManager());
                 snap (panel, panel.getWidth(), panel.getHeight(), "settings" + suffix);
+
+                // 設定をアプリの中に重ねたとき (上の帯: 題の左に戻る矢印。作者の指示でアプリ中そろえる)
+                {
+                    auto* content = new juce::Component();
+                    content->setSize (600, 300);
+                    AppPanelOverlay overlay ("設定"_jp, content, 600, 300);
+                    snap (overlay, 900, 520, "panel_overlay" + suffix);
+                }
 
                 TunerPanel tuner (engine);
                 tuner.setTestFrequency (112.0);   // A2 (110Hz) より少し高い

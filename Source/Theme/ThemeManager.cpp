@@ -33,6 +33,7 @@ namespace
     {
         if (text == "light") return ColourTheme::Light;
         if (text == "dark")  return ColourTheme::Dark;
+        if (text == "oled")  return ColourTheme::Oled;
         return ColourTheme::System;
     }
 }
@@ -83,7 +84,8 @@ void ThemeManager::setColourTheme (ColourTheme newTheme)
 
     colourTheme = newTheme;
     settings.setValue (colourThemeKey, colourTheme == ColourTheme::Light ? "light"
-                                     : colourTheme == ColourTheme::Dark  ? "dark" : "system");
+                                     : colourTheme == ColourTheme::Dark  ? "dark"
+                                     : colourTheme == ColourTheme::Oled  ? "oled" : "system");
     changed();
 }
 
@@ -94,6 +96,7 @@ juce::String ThemeManager::getColourThemeName (ColourTheme theme)
         case ColourTheme::System: return "Windows に合わせる"_jp;
         case ColourTheme::Light:  return "ライト (昼)"_jp;
         case ColourTheme::Dark:   return "ダーク (夜)"_jp;
+        case ColourTheme::Oled:   return "真っ黒 (OLED・深夜)"_jp;
     }
     return {};
 }
@@ -103,7 +106,7 @@ bool ThemeManager::isDarkActive() const
     if (colourTheme == ColourTheme::System)
         return juce::Desktop::getInstance().isDarkModeActive();
 
-    return colourTheme == ColourTheme::Dark;
+    return colourTheme == ColourTheme::Dark || colourTheme == ColourTheme::Oled;
 }
 
 void ThemeManager::darkModeSettingChanged()
@@ -178,7 +181,10 @@ void ThemeManager::apply()
     }
     else
     {
-        palette = Palette::fromTokens (isDarkActive() ? DesignTokens::dark : DesignTokens::light, customAccent, customGood);
+        if (isOled())
+            palette = Palette::oled (customGood);   // アクセントは設定の色を使わない (作者の指示)
+        else
+            palette = Palette::fromTokens (isDarkActive() ? DesignTokens::dark : DesignTokens::light, customAccent, customGood);
         normalLookAndFeel.applyPalette (palette);
     }
 

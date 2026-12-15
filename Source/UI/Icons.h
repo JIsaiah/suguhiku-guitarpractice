@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../Text.h"
 
 // アイコン (作者が `svg icons/` に置いた SVG。実行ファイルに埋め込む)
 // 黒で描かれた SVG を、テーマの文字の色に塗り替えて描く
@@ -48,6 +49,7 @@ public:
     void setIcon (const char* iconFile);               // nullptr: アイコンなし (文字だけ)
     void setIconAfterText (bool after) { iconAfterText = after; repaint(); }   // 「1小節 ▶▶」のように、アイコンを文字の右に
     void setIconScale (float scale) { iconScale = scale; repaint(); }          // ボタンの高さに対するアイコンの大きさ
+    void setIconSize (float pixels) { iconPixels = pixels; repaint(); }       // アイコンの大きさを決める (ボタンの高さに関係なく。0 = 使わない)
     // 枠と背景を描かず、アイコンだけにする (標準)。false にすると、普通のボタンと同じ枠と背景を描く
     void setFrameless (bool shouldBeFrameless) { frameless = shouldBeFrameless; repaint(); }
     // 右上に小さな丸 (アクセントの色) を出す。練習画面の保存ボタンで「未保存の変更がある」ことを示す
@@ -59,6 +61,27 @@ private:
     const char* icon = nullptr;
     bool iconAfterText = false;
     float iconScale = 0.45f;
+    float iconPixels = 0.0f;
     bool frameless = true;
     bool marked = false;
+};
+
+// 戻る・閉じるの矢印 (作者の指示: アプリ中で同じ見た目にそろえる)。題の左に置く。
+// 練習画面の「一覧に戻る」・設定・動作ログ・音色の設定・チューナー・曲の追加で使う。
+// 矢印の大きさは、練習画面の前の戻る矢印 (22px) の 7 割 (作者の指示)
+class BackButton final : public IconButton
+{
+public:
+    static constexpr float iconPixels = 15.5f;
+    static constexpr int size = 36;   // ボタン (押せる所) の大きさ。正方形
+
+    explicit BackButton (const juce::String& tooltip = {})
+        : IconButton (Icons::back)
+    {
+        setFrameless (true);
+        setIconSize (iconPixels);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setMouseClickGrabsKeyboardFocus (false);
+        setTooltip (tooltip.isNotEmpty() ? tooltip : "閉じる (Esc)"_jp);
+    }
 };
