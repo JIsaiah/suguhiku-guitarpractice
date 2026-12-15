@@ -128,6 +128,8 @@ void AppDialog::addTextEditor (const juce::String& name, const juce::String& ini
     }
     f.editor = std::make_unique<juce::TextEditor> (name, isPasswordBox ? (juce::juce_wchar) 0x2022 : 0);
     f.editor->setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+    // 文字を入力欄の高さの真ん中に (前は上に寄っていた。作者の指示: 一覧の「詳細を編集」など)
+    f.editor->setJustification (juce::Justification::centredLeft);
     f.editor->setText (initialContents, false);
     f.editor->onTextChange = [this] { errorLabel.setText ({}, juce::dontSendNotification); };
 

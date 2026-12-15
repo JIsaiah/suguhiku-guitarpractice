@@ -22,11 +22,11 @@ public:
         expect (names.contains ("あとで"_jp));
 
         const auto items = buildItems (entries, names);
-        expectEquals ((int) items.size(), 5);   // すべて + 3 + フォルダなし
+        expectEquals ((int) items.size(), 4);   // すべて + 3 (「フォルダなし」は出さない)
         expect (items.front().kind == Item::Kind::all);
         expectEquals (items.front().count, 4);
-        expect (items.back().kind == Item::Kind::none);
-        expectEquals (items.back().count, 1);
+        for (const auto& item : items)
+            expect (item.kind != Item::Kind::none);
 
         for (const auto& item : items)
             if (item.name == "ライブ"_jp)

@@ -194,6 +194,7 @@ private:
     void toggleVideoCard();
     // 大きな枠 (左) の上で、マウスを 3 秒動かさないとカーソルを隠す。動かすとまた出す (作者の指示。タイマーから)
     void updateCursorHiding();
+    void useScoreFiles (const juce::Array<juce::File>& files);   // 選んだタブ譜のファイルに入れ替える
     void updateBottomCollapseFade();   // 帯の ▶ を、帯の上にマウスがあるときだけフェードインする
     juce::Point<float> lastMousePosition;
     double lastMouseMoveMs = 0.0;

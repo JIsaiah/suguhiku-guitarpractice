@@ -26,7 +26,7 @@ SetlistCard::SetlistCard (Setlist s, SessionLibrary& l, SetlistStore& st, ThemeM
     menuButton.setIconScale (0.6f);
     menuButton.setTooltip ("名前・ライブの日の変更、ライブ終わった、削除"_jp);
     menuButton.setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    menuButton.onClick = [this] { showHeaderMenu(); };
+    menuButton.onClick = [this] { showHeaderMenu (&menuButton); };   // ボタンの下に出す (キーボードで押したときも)
     addAndMakeVisible (menuButton);
     updateAlpha();   // ライブが終わったセットリストは、たたんでいる間は薄く (作者の指示)
 
@@ -294,7 +294,7 @@ juce::Rectangle<int> SetlistCard::getNameArea() const
     return header;
 }
 
-void SetlistCard::showHeaderMenu()
+void SetlistCard::showHeaderMenu (juce::Component* target)
 {
     // 作者の指示: 語尾の「…」は付けない。ライブの日の変更と「ライブ終わった」を足す
     juce::PopupMenu menu;
@@ -304,7 +304,9 @@ void SetlistCard::showHeaderMenu()
     menu.addSeparator();
     menu.addItem (2, "セットリストを削除"_jp);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+    auto options = juce::PopupMenu::Options();
+    options = target != nullptr ? options.withTargetComponent (target) : options.withMousePosition();
+    menu.showMenuAsync (options,
                         [safe = juce::Component::SafePointer (this)] (int result)
     {
         if (safe == nullptr)

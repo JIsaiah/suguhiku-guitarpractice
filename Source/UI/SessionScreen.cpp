@@ -1066,9 +1066,16 @@ void SessionScreen::chooseScoreFile()
                               [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
     {
         const auto files = chooser.getResults();
-        if (safe == nullptr || files.isEmpty())
-            return;
+        if (safe != nullptr && ! files.isEmpty())
+            safe->useScoreFiles (files);
+    });
+}
 
+// 選んだタブ譜のファイルに入れ替える (Guitar Pro・MusicXML は1つ、PDF は2つまで)
+void SessionScreen::useScoreFiles (const juce::Array<juce::File>& files)
+{
+    auto safe = juce::Component::SafePointer (this);
+    {
         const auto twoPdfs = safe->session.setScoreFiles (files);
         safe->pdfPendingRepeatStart = -1.0;
         safe->session.scoreTrackIndex = 0;
@@ -1109,7 +1116,7 @@ void SessionScreen::chooseScoreFile()
         if (twoPdfs)
             safe->setStatus ("PDF を2つ入れました (リード: "_jp + juce::File (safe->session.scorePath).getFileName()
                              + "、バッキング: "_jp + juce::File (safe->session.pdfBackingPath).getFileName() + ")");
-    });
+    }
 }
 
 // タブ譜の拍・小節の挿入 (作者の指示: 編集中に右クリック → 拍か小節かを選び、選んでいる場所の後ろに入れる)。
@@ -1289,17 +1296,25 @@ void SessionScreen::showPdfRepeatMenu (double position, int repeat)
     });
 }
 
-// PDF のリード (1つ目)・バッキング (2つ目) の PDF を選ぶ。表示もそのパートに切り替える
+// PDF のリード (1つ目)・バッキング (2つ目) の PDF を選ぶ。表示もそのパートに切り替える。
+// PDF だけに限らない (作者の指示): Guitar Pro などを選んだら、タブ譜をそのファイルに入れ替える
 void SessionScreen::choosePdfPart (bool backing)
 {
-    fileChooser = std::make_unique<juce::FileChooser> (backing ? "バッキングの PDF を選ぶ"_jp : "リードの PDF を選ぶ"_jp,
-                                                       juce::File (session.scorePath).getParentDirectory(), "*.pdf");
+    fileChooser = std::make_unique<juce::FileChooser> (backing ? "バッキングのタブ譜を選ぶ"_jp : "リードのタブ譜を選ぶ"_jp,
+                                                       juce::File (session.scorePath).getParentDirectory(), scoreFilePatterns);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safe = juce::Component::SafePointer (this), backing] (const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
-        if (safe == nullptr || file == juce::File() || ! file.hasFileExtension ("pdf") || ! safe->session.isPdfScore())
+        if (safe == nullptr || file == juce::File() || ! safe->session.isPdfScore())
             return;
+
+        if (! file.hasFileExtension ("pdf"))
+        {
+            safe->useScoreFiles ({ file });
+            safe->setStatus ("タブ譜を "_jp + file.getFileName() + " に入れ替えました"_jp);
+            return;
+        }
 
         // 選んだ PDF を読み込んで表示し、そのパートに切り替える (プリセットの音色・知らせは switchPart)
         (backing ? safe->session.pdfBackingPath : safe->session.scorePath) = file.getFullPathName();
@@ -1319,6 +1334,7 @@ void SessionScreen::showPartMenu (bool backing)
     juce::PopupMenu menu;
     menu.addItem (1, "名前を変更"_jp);
     menu.addItem (2, "トラックを選ぶ"_jp);
+    menu.addItem (3, "タブ譜を選び直す… (Guitar Pro・PDF)"_jp);   // PDF にも入れ替えられる (作者の指示)
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (backing ? &backingButton : &leadButton),
                         [safe = juce::Component::SafePointer (this), backing] (int result)
     {
@@ -1328,6 +1344,8 @@ void SessionScreen::showPartMenu (bool backing)
             safe->renamePart (backing);
         if (result == 2)
             safe->chooseParts (false);
+        if (result == 3)
+            safe->chooseScoreFile();
     });
 }
 
@@ -1375,12 +1393,13 @@ void SessionScreen::showPdfPartMenu (bool backing)
     menu.addSeparator();
     if (backing)
     {
-        menu.addItem (1, session.hasPdfBacking() ? "バッキングの PDF を選び直す…"_jp : "バッキングの PDF を選ぶ…"_jp);
+        menu.addItem (1, session.hasPdfBacking() ? "バッキングのタブ譜を選び直す… (PDF・Guitar Pro)"_jp
+                                                 : "バッキングのタブ譜を選ぶ… (PDF・Guitar Pro)"_jp);
         menu.addItem (2, "バッキングの PDF を外す"_jp, session.hasPdfBacking());
     }
     else
     {
-        menu.addItem (1, "リードの PDF を選び直す…"_jp);
+        menu.addItem (1, "リードのタブ譜を選び直す… (PDF・Guitar Pro)"_jp);
     }
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
@@ -2723,14 +2742,17 @@ void SessionScreen::clearScoreStart()
 
 void SessionScreen::updateScoreStartButton()
 {
-    const bool hasScore = ! scoreViewer.getBarStartBeats().empty();
+    // PDF は小節が無いが、同じ仕組みで「スクロールを始める位置」になる (作者の指示: PDF では名前を変える)
+    const bool pdf = session.isPdfScore();
+    const bool hasScore = pdf || ! scoreViewer.getBarStartBeats().empty();
     scoreStartButton.setEnabled (hasSource() && sourceReady && hasScore);
     // 音源の開始位置に合わせているときも、その時刻を出す (タブ譜がどこから流れるか分かるように)
     const auto startMs = getScoreStartMs();
-    scoreStartButton.setButtonText (startMs > 0 ? formatTime (startMs / 1000.0) + " から"_jp : "ここから流す"_jp);
-    scoreStartButton.setTooltip (hasSource()
-        ? "再生バーで、タブ譜の1小節目が始まる位置を選んでから押すと、そこからタブ譜が流れます。右クリックで解除・移動"_jp
-        : "音源があるときに使えます"_jp);
+    scoreStartButton.setButtonText (startMs > 0 ? formatTime (startMs / 1000.0) + " から"_jp
+                                                : (pdf ? "スクロール開始位置"_jp : "ここから流す"_jp));
+    scoreStartButton.setTooltip (! hasSource() ? "音源があるときに使えます"_jp
+        : pdf ? "再生バーで、PDF のスクロールを始める位置を選んでから押すと、そこから PDF が流れます。右クリックで解除・移動"_jp
+              : "再生バーで、タブ譜の1小節目が始まる位置を選んでから押すと、そこからタブ譜が流れます。右クリックで解除・移動"_jp);
 }
 
 void SessionScreen::setScoreOffset (int ms)
@@ -4707,7 +4729,7 @@ void SessionScreen::resized()
         placeRight (scoreChooseButton, pdf ? 96 : 110);
         placeRight (swapButton, pdf ? 108 : 120);
         placeRight (equalBarsButton, 120);
-        placeRight (scoreStartButton, pdf ? 100 : 120);   // 「ここから流す」(作者のレイアウト)
+        placeRight (scoreStartButton, pdf ? 140 : 120);   // 「ここから流す」(PDF は「スクロール開始位置」。作者のレイアウト)
         scoreHeader.removeFromRight (2);
 
         // PDF のときは、リード・バッキングの右に「タブ譜が流れる速度」とスライダー (ミキサーと同じ形)。

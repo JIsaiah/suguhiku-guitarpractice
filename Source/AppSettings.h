@@ -41,6 +41,10 @@ public:
     juce::String getSessionFolderFilter() const;
     void setSessionFolderFilter (const juce::String& filter);
 
+    // 一覧の左の「フォルダー」の枠の幅 (枠を並べる場所の幅に対する割合。ドラッグで変える。作者の指示)
+    double getFolderPanelFraction() const;
+    void setFolderPanelFraction (double fraction);
+
     // 一覧の並び替え (列の見出しの ↓↑)。key は SessionSort::toString の名前。既定は「最後の練習日」の新しい順
     juce::String getSessionSortKey() const;
     bool getSessionSortAscending() const;

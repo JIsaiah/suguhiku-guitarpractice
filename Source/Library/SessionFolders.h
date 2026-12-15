@@ -46,7 +46,7 @@ namespace SessionFolders
         return names;
     }
 
-    // 左の列に並べるもの: すべて → 各フォルダ → フォルダなし (フォルダが1つもなければ「すべて」だけ)
+    // 左の列に並べるもの: すべて → 各フォルダ。「フォルダなし」は出さない (作者の指示。前に選んでいた人は「すべて」に戻る)
     inline std::vector<Item> buildItems (const std::vector<SessionStore::Entry>& entries, const juce::StringArray& names)
     {
         std::vector<Item> items;
@@ -59,15 +59,6 @@ namespace SessionFolders
                 if (e.folder == name)
                     ++item.count;
             items.push_back (item);
-        }
-
-        if (! names.isEmpty())
-        {
-            Item none { Item::Kind::none, {}, 0 };
-            for (const auto& e : entries)
-                if (e.folder.isEmpty() || ! names.contains (e.folder))
-                    ++none.count;
-            items.push_back (none);
         }
 
         return items;

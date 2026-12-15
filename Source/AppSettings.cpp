@@ -145,6 +145,17 @@ void AppSettings::setSessionFolderFilter (const juce::String& filter)
     file.setValue (sessionFolderFilterKey, filter);
 }
 
+double AppSettings::getFolderPanelFraction() const
+{
+    return file.getDoubleValue ("folderPanelFraction", 0.23);
+}
+
+void AppSettings::setFolderPanelFraction (double fraction)
+{
+    // ドラッグを離したときだけ変わるので、知らせは出さずに保存する
+    file.setValue ("folderPanelFraction", fraction);
+}
+
 juce::String AppSettings::getSessionSortKey() const
 {
     return file.getValue (sessionSortKeyKey, "lastPracticed");

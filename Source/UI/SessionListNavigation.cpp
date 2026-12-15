@@ -65,7 +65,8 @@ std::vector<SessionListScreen::NavTarget> SessionListScreen::collectNavTargets()
     }
     else
     {
-        // セットリストのカード: 見出し (Enter で開く・閉じる)、「通しで再生」、開いていれば曲の行・「ここから再生」・「＋ 曲を追加」
+        // セットリストのカード: 見出し (Enter で開く・閉じる)、「通しで再生」、「•••」(Enter でメニュー。作者の指示)、
+        // 開いていれば曲の行・「ここから再生」・「＋ 曲を追加」
         auto& viewport = setlistPanel.getViewport();
         const auto viewArea = getLocalArea (&viewport, viewport.getLocalBounds());
 
@@ -84,10 +85,16 @@ std::vector<SessionListScreen::NavTarget> SessionListScreen::collectNavTargets()
             auto header = card->getHeaderArea();
             if (play.isVisible())
                 header.setRight (play.getX() - 8);
+            else if (card->getMenuButton().isVisible())
+                header.setRight (card->getMenuButton().getX() - 8);
             add (id + ":header", inCard (header), [card] { card->setExpanded (! card->isExpanded()); });
 
             if (play.isEnabled())
                 add (id + ":play", inCard (play.getBounds()), [&play] { click (play); });
+
+            auto& more = card->getMenuButton();
+            if (more.isVisible())
+                add (id + ":menu", inCard (more.getBounds()), [&more] { click (more); });
 
             if (! card->isExpanded())
                 continue;

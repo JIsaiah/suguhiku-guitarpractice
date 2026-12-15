@@ -26,7 +26,51 @@ void SessionFolderList::setItems (std::vector<SessionFolders::Item> newItems, co
             row = i;
 
     list.selectRow (row);
+    updateRowHeight();
     list.repaint();
+}
+
+juce::Font SessionFolderList::nameFont (bool special) const
+{
+    return AppLookAndFeel::scaled (juce::FontOptions (15.0f, special ? juce::Font::bold : juce::Font::plain));
+}
+
+// 名前を書く場所 (件数・フォルダの形の右)
+juce::Rectangle<int> SessionFolderList::nameArea (const SessionFolders::Item& item, int width, int height) const
+{
+    auto area = juce::Rectangle<int> (0, 0, width, height).reduced (10, 0);
+    area.removeFromRight (36);   // 件数
+    if (item.kind == SessionFolders::Item::Kind::named)
+        area.removeFromLeft (18 + 6);   // フォルダの形
+    return area;
+}
+
+int SessionFolderList::countNameLines (const SessionFolders::Item& item, int width) const
+{
+    const auto area = nameArea (item, width, 1000);
+    if (area.getWidth() <= 0)
+        return 1;
+    juce::AttributedString text;
+    text.append (item.getLabel(), nameFont (item.kind != SessionFolders::Item::Kind::named));
+    text.setWordWrap (juce::AttributedString::byChar);   // 日本語は単語の区切りが無いので、文字ごとに折り返す
+    juce::TextLayout layout;
+    layout.createLayout (text, (float) area.getWidth());
+    return juce::jlimit (1, maxNameLines, layout.getNumLines());
+}
+
+void SessionFolderList::updateRowHeight()
+{
+    // スクロールバーが出ても入るよう、その分を引いた幅で数える
+    const auto width = list.getWidth() - list.getVerticalScrollBar().getWidth();
+    int lines = 1;
+    if (width > 0)
+        for (const auto& item : items)
+            lines = juce::jmax (lines, countNameLines (item, width));
+
+    nameLines = lines;
+    const auto height = lines <= 1 ? 36 : 12 + lines * juce::roundToInt (nameFont (false).getHeight() * 1.15f);
+    if (list.getRowHeight() != height)
+        list.setRowHeight (height);
 }
 
 void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
@@ -49,7 +93,7 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
     // 「すべて」「フォルダなし」は、名前のフォルダと区別がつくよう、少し薄く・太く
     const bool special = item.kind != SessionFolders::Item::Kind::named;
     g.setColour (special ? textColour.withAlpha (0.85f) : textColour);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f, special ? juce::Font::bold : juce::Font::plain)));
+    g.setFont (nameFont (special));
     if (! special)
     {
         // フォルダの形 (つまみのある四角)
@@ -63,12 +107,23 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
         folder.lineTo (icon.getRight(), icon.getBottom());
         folder.closeSubPath();
         g.setColour (list.findColour (ThemeColourIds::accent).withAlpha (0.85f));
-        g.fillPath (folder);
+        g.strokePath (folder, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));   // 塗らずに線だけ (作者の指示)
         area.removeFromLeft (6);
         g.setColour (textColour);
     }
 
-    g.drawText (item.getLabel(), area, juce::Justification::centredLeft, true);
+    // 長い名前は折り返す (日本語は単語の区切りが無いので、文字ごと)。行に入りきらない分は切る
+    juce::AttributedString text;
+    text.append (item.getLabel(), nameFont (special), special ? textColour.withAlpha (0.85f) : textColour);
+    text.setWordWrap (juce::AttributedString::byChar);
+    text.setJustification (juce::Justification::centredLeft);
+    juce::TextLayout layout;
+    layout.createLayout (text, (float) area.getWidth());
+    const auto textHeight = juce::jmin (layout.getHeight(), (float) area.getHeight());
+    const auto textArea = area.toFloat().withSizeKeepingCentre ((float) area.getWidth(), textHeight);
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (area);
+    layout.draw (g, textArea.withHeight (layout.getHeight()));
 }
 
 juce::Rectangle<int> SessionFolderList::getItemBounds (int index) const
@@ -133,4 +188,5 @@ void SessionFolderList::resized()
     auto bottom = area.removeFromBottom (52);
     newButton.setBounds (bottom.removeFromRight (44).withSizeKeepingCentre (44, 44));
     list.setBounds (area);
+    updateRowHeight();   // 幅が変わると、名前の行数が変わる
 }

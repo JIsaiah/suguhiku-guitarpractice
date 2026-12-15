@@ -48,6 +48,7 @@
   .pdfRepeat span { position: absolute; right: 16px; top: -24px; padding: 2px 8px; border-radius: 4px;
                     background: var(--color-accent); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .pdfRepeat.pending { opacity: 0.6; }
+  .pdfNote { text-align: center; color: var(--color-text-muted); padding: 8px 16px 0; }
   #cursor { position: absolute; width: 3px; border-radius: 2px; background: var(--color-accent);
             opacity: 0; transition: opacity 0.15s; pointer-events: none; z-index: 5; }
   #barHighlight { position: absolute; background: var(--color-accent); opacity: 0; pointer-events: none; z-index: 4; }
@@ -395,6 +396,7 @@
   // Worker が使えるか分からないので、読み込みの部品をこのページで直接読み込んで使う (globalThis.pdfjsWorker)
   const pdfElement = document.getElementById("pdf");
   const pdfBarsPerScreenAt100 = 12;
+  const pdfMaxPages = 30;   // 出すのは 30 ページまで (作者の指示。それより後は描かない。重くならないように)
   let pdfDoc = null, pdfPages = [], pdfSpeed = 1, pdfLoadCount = 0, pdfLib = null;
   // 繰り返し: 位置は「ページの番号 (0 から) + ページの中の割合 (0〜1)」で持つ (ウィンドウの幅が変わっても同じ場所)。
   // count は弾く回数 (2 = 2回弾く = 1回戻る)。pdfPendingStart は「ここから繰り返し」だけ置いた始め (-1 = なし)
@@ -408,7 +410,7 @@
   function clearPdf() {
     if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
     pdfPages = [];
-    pdfElement.querySelectorAll("canvas, .pdfRepeat").forEach(function (c) { c.remove(); });
+    pdfElement.querySelectorAll("canvas, .pdfRepeat, .pdfNote").forEach(function (c) { c.remove(); });
     pdfElement.style.display = "none";
   }
 
@@ -439,7 +441,8 @@
 
       // アプリに知らせる。小節・トラックは無い (アプリは、小節の操作を秒単位にする)
       send("loaded", { title: "", artist: "", tempo: 0, bars: [], barIndex: [], endBeats: 0, sigs: [],
-                       tuning: [], tracks: [], pdf: true, pages: doc.numPages });
+                       tuning: [], tracks: [], pdf: true, pages: Math.min(doc.numPages, pdfMaxPages),
+                       totalPages: doc.numPages });
       await renderPdfPages();
       if (count !== pdfLoadCount) return;
       showMessage("");
@@ -458,10 +461,11 @@
     const width = Math.max(200, scroller.clientWidth - 24);
     pdfRenderedWidth = width;
     const ratio = window.devicePixelRatio || 1;
-    pdfElement.querySelectorAll("canvas").forEach(function (c) { c.remove(); });
+    pdfElement.querySelectorAll("canvas, .pdfNote").forEach(function (c) { c.remove(); });
     pdfPages = [];
 
-    for (let n = 1; n <= pdfDoc.numPages; n++) {
+    const pageCount = Math.min(pdfDoc.numPages, pdfMaxPages);
+    for (let n = 1; n <= pageCount; n++) {
       const page = await pdfDoc.getPage(n);
       if (!pdfDoc || width !== pdfRenderedWidth) return;   // 描いている間に片付けた・幅が変わった
       const base = page.getViewport({ scale: 1 });
@@ -474,7 +478,14 @@
       pdfElement.appendChild(canvas);
       pdfPages.push(canvas);
       await page.render({ canvasContext: canvas.getContext("2d"), viewport: viewport, canvas: canvas }).promise;
+      page.cleanup();   // 描き終えたページの読み込んだ中身 (フォント・画像) を捨てて、メモリを空ける
       drawPdfRepeats();
+    }
+    if (pdfDoc.numPages > pdfMaxPages) {   // 31 ページ目から後は出さないことを、最後のページの下に書く
+      const note = document.createElement("div");
+      note.className = "pdfNote";
+      note.textContent = "この PDF は " + pdfDoc.numPages + " ページあります。出せるのは " + pdfMaxPages + " ページまでです";
+      pdfElement.appendChild(note);
     }
     setPosition(currentSeconds(performance.now()), timing.bpm, timing.offset);
   }

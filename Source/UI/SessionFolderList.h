@@ -51,6 +51,15 @@ private:
     void selectedRowsChanged (int row) override;
 
     juce::Rectangle<int> getHeadingArea() const;
+
+    // 名前が長くて1行に入らないフォルダは、折り返して複数行にする (作者の指示)。
+    // 行の高さはどの行も同じなので、いちばん行数の多い名前に合わせる (3 行まで。それより長いと「…」)
+    static constexpr int maxNameLines = 3;
+    juce::Font nameFont (bool special) const;
+    juce::Rectangle<int> nameArea (const SessionFolders::Item& item, int width, int height) const;
+    int countNameLines (const SessionFolders::Item& item, int width) const;
+    void updateRowHeight();
+    int nameLines = 1;   // 今の行の高さに入る行数
     static constexpr int headingHeight = 32;   // 一覧の列の見出しと同じ高さ (SessionListScreen)
 
     std::vector<SessionFolders::Item> items;

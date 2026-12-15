@@ -133,6 +133,27 @@ private:
     void updateTabTextColours();   // 塗りが重なっているほうの文字を白に (動いている間は、重なり具合で混ぜる)
     juce::Rectangle<int> listPanel;     // 一覧の枠 (見出し・一覧・「＋」を囲む面)
 
+    // 「フォルダー」の枠と一覧の枠の間をドラッグして、フォルダーの枠の幅を変える (作者の指示)。
+    // 幅は全体の 15%〜50% (一覧の枠は 85% まで。作者の指示)。マウスを乗せると線が出る
+    class PanelResizer final : public juce::Component
+    {
+    public:
+        std::function<void()> onDragStart, onDragEnd;
+        std::function<void (int deltaX)> onDrag;
+        PanelResizer() { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); }
+        void paint (juce::Graphics& g) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+        void mouseDown (const juce::MouseEvent&) override  { if (onDragStart != nullptr) onDragStart(); }
+        void mouseDrag (const juce::MouseEvent& e) override { if (onDrag != nullptr) onDrag (e.getDistanceFromDragStartX()); }
+        void mouseUp (const juce::MouseEvent&) override    { repaint(); if (onDragEnd != nullptr) onDragEnd(); }
+    };
+    PanelResizer folderResizer;
+    double folderPanelFraction = 0.23;   // 枠を並べる場所の幅に対する、フォルダーの枠の幅
+    int folderDragStartWidth = 0;
+    int folderPanelsWidth = 0;           // 枠を並べる場所の幅 (最後に並べたとき)
+    static constexpr double minFolderFraction = 0.15, maxFolderFraction = 0.5;
+
     //==== キーボード操作 (SessionListNavigation.cpp) ====
     // 矢印で選べる場所。id は、一覧の読み直しやスクロールのあとも同じ場所を指す名前 ("row:<ファイル>" など)
     struct NavTarget

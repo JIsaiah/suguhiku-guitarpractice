@@ -47,6 +47,7 @@ public:
     juce::Rectangle<int> getNameArea() const;   // 見出しの、名前の変更 (ダブルクリック) が効く場所
     juce::Rectangle<int> getAddRowBounds() const { return getAddRowArea(); }   // 開いていないときは空
     juce::Button& getPlayButton() noexcept { return playButton; }
+    juce::Button& getMenuButton() noexcept { return menuButton; }   // 「•••」(キーボードでも選べる)
     SetlistEntryList& getEntryList() noexcept { return entryList; }
     void requestAdd() { if (onRequestAdd != nullptr) onRequestAdd(); }
 
@@ -54,7 +55,7 @@ private:
     void save();
     void changed();   // 曲の追加・削除・並び替えのあと
     void updatePlayButton();   // 開ける曲が無ければ「通しで再生」を押せなくする
-    void showHeaderMenu();
+    void showHeaderMenu (juce::Component* target = nullptr);   // target: その下に出す (無ければマウスの位置)
     void rename();
     void editLiveDate();   // ライブの日を変える (作者の指示。空にすると、決めていないに戻る)
     void setFinished (bool shouldBeFinished);

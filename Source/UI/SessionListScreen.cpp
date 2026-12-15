@@ -53,6 +53,21 @@ SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, Theme
     folderList.onDelete = [this] (const juce::String& name) { deleteFolder (name); };
     addAndMakeVisible (folderList);
 
+    // フォルダーの枠の幅 (枠の間をドラッグ。離したら設定に覚える)
+    folderPanelFraction = juce::jlimit (minFolderFraction, maxFolderFraction, settings.getFolderPanelFraction());
+    folderResizer.onDragStart = [this] { folderDragStartWidth = folderList.getWidth(); };
+    folderResizer.onDrag = [this] (int deltaX)
+    {
+        if (folderPanelsWidth <= 0)
+            return;
+        folderPanelFraction = juce::jlimit (minFolderFraction, maxFolderFraction,
+                                            (double) (folderDragStartWidth + deltaX) / (double) folderPanelsWidth);
+        resized();
+        repaint();
+    };
+    folderResizer.onDragEnd = [this] { settings.setFolderPanelFraction (folderPanelFraction); };
+    addAndMakeVisible (folderResizer);
+
     newButton.setTooltip ("新しいセッション"_jp);   // 「＋」のアイコン (作者のアイコン)
     settingsButton.setTooltip ("設定"_jp);
     settingsButton.setIconScale (0.5f);
@@ -132,7 +147,7 @@ void SessionListScreen::showTab (Tab tab)
         updateTabTextColours();
     }
 
-    for (auto* c : std::initializer_list<juce::Component*> { &listBox, &folderList, &newButton })
+    for (auto* c : std::initializer_list<juce::Component*> { &listBox, &folderList, &newButton, &folderResizer })
         c->setVisible (sessions);
 
     setlistPanel.setVisible (! sessions);
@@ -1006,6 +1021,15 @@ void SessionListScreen::paintOverChildren (juce::Graphics& g)
                       listBox.getBounds(), juce::Justification::centred, 2);
 }
 
+void SessionListScreen::PanelResizer::paint (juce::Graphics& g)
+{
+    // ふだんは何も描かない (枠の間の空き)。マウスを乗せた・ドラッグ中は、真ん中に縦の線
+    if (! isMouseOverOrDragging())
+        return;
+    g.setColour (findColour (ThemeColourIds::accent));
+    g.fillRoundedRectangle (getLocalBounds().toFloat().withSizeKeepingCentre (3.0f, (float) getHeight() - 16.0f), 1.5f);
+}
+
 void SessionListScreen::resized()
 {
     // 作者のレイアウト: いちばん上に「セッション」「セットリスト」のタブ、その右に設定 (歯車の正方形のボタン)。
@@ -1033,9 +1057,11 @@ void SessionListScreen::resized()
         return;
     }
 
-    // 左: フォルダーの枠 (幅は全体の 4 分の 1 ほど)
-    folderList.setBounds (area.removeFromLeft (juce::jlimit (200, 320, area.getWidth() * 23 / 100)));
-    area.removeFromLeft (16);
+    // 左: フォルダーの枠。幅は枠の間のドラッグで変える (全体の 15%〜50%。一覧の枠は 85% まで。作者の指示)
+    folderPanelsWidth = area.getWidth() - 16;
+    const auto folderWidth = juce::roundToInt (folderPanelsWidth * folderPanelFraction);
+    folderList.setBounds (area.removeFromLeft (folderWidth));
+    folderResizer.setBounds (area.removeFromLeft (16));
 
     // 右: 一覧の枠。上に列の見出し、その下は枠のいちばん下まで一覧 (作者の指示)。
     // 「＋」は一覧の右下に重ねる (一覧より前。スクロールバーにはかからない位置)
