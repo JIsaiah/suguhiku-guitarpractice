@@ -209,6 +209,36 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     videoCollapseButton.onClick = [this] { toggleVideoCard(); };
     addAndMakeVisible (videoCollapseButton);
 
+    // 下の帯をたたむ ▶ (帯の右上) と、出す ◀ (たたんだあと右下)。たたんだかはアプリの設定に覚える
+    bottomBarCollapsed = settings.getBottomBarCollapsed();
+    bottomFold.setTarget (! bottomBarCollapsed, false);
+    bottomFold.onChange = [this] { resized(); repaint(); };
+    bottomFold.onFinished = [this] { resized(); repaint(); };   // たたみ終わったら、帯の分の高さを動画・タブ譜に回す
+    bottomCollapseButton.setButtonText (juce::String::fromUTF8 ("▶"));
+    bottomCollapseButton.setTooltip ("下の帯を右へたたみます (動画・タブ譜が縦に広がります)"_jp);
+    bottomExpandButton.setButtonText (juce::String::fromUTF8 ("◀"));   // 文字は付けない (作者の指示)。説明はツールチップ
+    bottomExpandButton.setTooltip ("下の帯 (再生・速度・ループ・メトロノーム) を出します"_jp);
+    bottomCollapseButton.onClick = [this] { toggleBottomBar(); };
+    bottomExpandButton.onClick = [this] { toggleBottomBar(); };
+    bottomCollapseButton.getProperties().set ("fontHeight", 11.0f);
+    bottomExpandButton.getProperties().set ("fontHeight", 12.5f);
+    for (auto* b : { &bottomCollapseButton, &bottomExpandButton })
+    {
+        b->setMouseClickGrabsKeyboardFocus (false);
+        b->setWantsKeyboardFocus (false);
+        addChildComponent (b);
+    }
+    // ▶ は枠なし。ふだんは隠し、帯の上にマウスを乗せるとフェードイン (updateBottomCollapseFade)。ボタンに乗せるとアクセントの色
+    bottomCollapseButton.getProperties().set ("frameless", true);
+    bottomCollapseButton.setAlpha (0.0f);
+    bottomCollapseButton.onStateChange = [this]
+    {
+        if (bottomCollapseButton.isOver() || bottomCollapseButton.isDown())
+            bottomCollapseButton.setColour (juce::TextButton::textColourOffId, findColour (ThemeColourIds::accent));
+        else
+            bottomCollapseButton.removeColour (juce::TextButton::textColourOffId);
+    };
+
     // 読み込み中の画面 (いちばん手前。準備ができたら消す)
     loadingStartedMs = juce::Time::getMillisecondCounterHiRes();
     addAndMakeVisible (loadingOverlay);
@@ -675,6 +705,7 @@ SessionScreen::~SessionScreen()
         // プレイヤーは MainComponent のもの。止めて隠し、次の画面のために返す
         youtube.onStateChanged = nullptr;
         youtube.onError = nullptr;
+        youtube.onVideoUnavailable = nullptr;
         youtube.unload();
         engine.clearExternalClock();
     }
@@ -805,6 +836,20 @@ void SessionScreen::setUpYouTube()
             handleSourceFailed (message);
     };
 
+    // 選んでいた動画が消された・非公開になった (作者の指示): 音源を「なし」にして、選び直せるようにする。
+    // ページからの知らせの途中でプレイヤーを片付けないよう、次のメッセージで外す
+    youtube.onVideoUnavailable = [this] (const juce::String& message)
+    {
+        handleSourceFailed (message);   // セットリストの自動送り・カウントダウンを止める
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this), message]
+        {
+            if (safe == nullptr || ! safe->isYouTube())
+                return;
+            safe->removeSource();
+            safe->setStatus (message + "。音源を選び直してください"_jp);
+        });
+    };
+
     setStatus ("YouTube を読み込み中…"_jp);
     requestedRate = session.speedPercent / 100.0;
     applySourceGain();
@@ -898,6 +943,7 @@ void SessionScreen::removeSource()
     {
         youtube.onStateChanged = nullptr;
         youtube.onError = nullptr;
+        youtube.onVideoUnavailable = nullptr;
         youtube.unload();
         youtube.hide();
         engine.clearExternalClock();
@@ -3455,6 +3501,17 @@ void SessionScreen::updateLoading()
     loadingOverlay.repaint();   // 回る弧を動かす
 }
 
+void SessionScreen::toggleBottomBar()
+{
+    bottomBarCollapsed = ! bottomBarCollapsed;
+    settings.setBottomBarCollapsed (bottomBarCollapsed);
+    // たたむ: 帯が右へすべって消えてから (onFinished)、帯の分の高さを動画・タブ譜に回す。
+    // 出す: 先に帯の分の高さを空けてから、帯が右からすべって入る (動画・タブ譜の窓の上に帯が重ならないように)
+    bottomFold.setTarget (! bottomBarCollapsed);
+    resized();
+    repaint();
+}
+
 void SessionScreen::toggleVideoCard()
 {
     videoCardCollapsed = ! videoCardCollapsed;
@@ -3951,9 +4008,24 @@ void SessionScreen::updateCursorHiding()
     juce::Desktop::getInstance().getMainMouseSource().forceMouseCursorUpdate();
 }
 
+void SessionScreen::updateBottomCollapseFade()
+{
+    // 帯が出ていて、マウスが帯の上 (または ▶ を押している途中) なら出す。約 0.15 秒で出し入れする (30 回/秒で呼ばれる)
+    const bool show = ! bottomBarCollapsed && bottomBarArea.contains (getMouseXYRelative())
+                      || bottomCollapseButton.isDown();
+    const auto current = bottomCollapseButton.getAlpha();
+    const auto target = show ? 1.0f : 0.0f;
+    if (current != target)
+    {
+        constexpr float step = 1.0f / 4.5f;
+        bottomCollapseButton.setAlpha (show ? juce::jmin (1.0f, current + step) : juce::jmax (0.0f, current - step));
+    }
+}
+
 void SessionScreen::timerCallback()
 {
     updateCursorHiding();
+    updateBottomCollapseFade();
     if (loading)
         updateLoading();
     updateScoreOnly (juce::Time::getMillisecondCounterHiRes());
@@ -4199,9 +4271,18 @@ void SessionScreen::resized()
     constexpr int rowGap = 10;
     bottomBarHeight = bottomTwoRows ? 2 * (20 + 2 + 36) + rowGap + 16 : 84;
 
-    bottomBarArea = area.removeFromBottom (bottomBarHeight);
+    // たたみ終わっていれば帯の高さは取らない (動画・タブ譜が下まで伸びる)。たたんでいる途中は、帯の場所に置いたまま右へずらす
+    const bool barHidden = isBottomBarHidden();
+    if (barHidden)
+    {
+        bottomBarArea = area.withTop (area.getBottom() - bottomBarHeight);
+    }
+    else
+    {
+        bottomBarArea = area.removeFromBottom (bottomBarHeight);
+        area.removeFromBottom (12);
+    }
     auto bottom = bottomBarArea.reduced (14, 8);
-    area.removeFromBottom (12);
     bottomDividers.clear();
 
     const auto place = [] (juce::Rectangle<int>& row, juce::Component& c, int width)
@@ -4289,6 +4370,37 @@ void SessionScreen::resized()
     // 「ここから開始」は下の帯に出さない (作者の指示: 再生バーの右クリックで決める)
     metronomeStartButton.setVisible (false);
 
+    // 帯の右上の ▶ (たたむ)。見出しの行の右端 (どのグループの見出しの文字にも重ならない)
+    bottomCollapseButton.setBounds (bottomBarArea.getRight() - 8 - 26, bottomBarArea.getY() + 5, 26, 20);
+
+    // 見出しの欄 (文字は左寄せ、欄はグループの幅いっぱい) が ▶ に重なると、見出しがクリックを取ってしまう
+    // (画面の幅によって、ボタンの左側だけ押せなくなる)。重なる見出しは ▶ の手前で切る
+    for (auto* heading : { &speedHeading, &loopHeading, &metronomeHeading, &playHeading })
+        if (heading->getBounds().intersects (bottomCollapseButton.getBounds()))
+            heading->setBounds (heading->getBounds().withRight (bottomCollapseButton.getX() - 4));
+
+    // 右へたたむ動き: 帯の中のものを、開き具合の分だけ右へずらす (画面の外へ出たものは見えない)
+    {
+        const auto shift = juce::roundToInt ((1.0 - bottomFold.getValue()) * (bottomBarArea.getRight() + 24 - bottomBarArea.getX()));
+        bottomCollapseButton.setVisible (! barHidden);
+        if (shift != 0)
+        {
+            for (auto* c : std::initializer_list<juce::Component*> {
+                     &speedHeading, &loopHeading, &metronomeHeading, &playHeading, &speedSlider,
+                     &loopStartButton, &loopEndButton, &loopButton, &metronomeButton, &metronomeSoloButton, &metronomeDots,
+                     &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton, &bottomCollapseButton })
+                c->setBounds (c->getBounds().translated (shift, 0));
+            for (auto& line : bottomDividers)
+                line.translate (shift, 0);
+            bottomBarArea.translate (shift, 0);
+        }
+        if (barHidden)
+        {
+            bottomBarArea = {};
+            bottomDividers.clear();
+        }
+    }
+
     //==== 右のパネルと境目 ====
     sideCards.clear();
     auto panelWidth = juce::jmin (settings.getSidePanelWidth(), area.getWidth() / 2);
@@ -4302,9 +4414,26 @@ void SessionScreen::resized()
              &chooseFileButton, &pasteUrlButton, &sideScroll })
         c->setVisible (sidePanelVisible);
 
+    // たたんだ下の帯を出すボタン (作者の指示): 右のパネルのいちばん下に、パネルと同じ幅の細いボタン。
+    // 右のパネルを隠しているときは、左の列の下の右端に同じ幅で置く
+    constexpr int expandButtonHeight = 28;
+    const bool showExpandButton = barHidden;
+    bottomExpandButton.setVisible (showExpandButton);
+    if (showExpandButton && ! sidePanelVisible)
+    {
+        auto strip = area.removeFromBottom (expandButtonHeight);
+        area.removeFromBottom (8);
+        bottomExpandButton.setBounds (strip.removeFromRight (juce::jmin (panelWidth, strip.getWidth())));
+    }
+
     if (sidePanelVisible)
     {
         auto right = area.removeFromRight (panelWidth);
+        if (showExpandButton)
+        {
+            bottomExpandButton.setBounds (right.removeFromBottom (expandButtonHeight));
+            right.removeFromBottom (8);
+        }
         auto bar = area.removeFromRight (24);   // 「>」が読める幅 (ボタンの左右の余白を引いても文字が入る)
         splitter.setBounds (bar);
         sidePanelButton.setBounds (bar.withSizeKeepingCentre (24, 64));
@@ -4368,7 +4497,16 @@ void SessionScreen::resized()
             auto row = source.removeFromTop (30).withTrimmedTop (4);
             sourceRemoveButton.setBounds (row.removeFromRight (26));
             sourceInfoLabel.setBounds (row);
-
+        }
+        else
+        {
+            // 音源が無いとき: 動画の下に「ファイルを選ぶ…」「YouTube の URL を貼り付け」
+            // (前は else が下の for の中の if に付いてしまい、ボタンの場所が決まっていなかった)
+            source.removeFromTop (8);
+            auto row = source.removeFromTop (34);
+            chooseFileButton.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
+            row.removeFromLeft (8);
+            pasteUrlButton.setBounds (row);
         }
 
         // たたんでいる途中: カードの外に出た部品を隠す
@@ -4376,14 +4514,6 @@ void SessionScreen::resized()
                                                                  &sourceEndButton, &chooseFileButton, &pasteUrlButton })
             if (c->isVisible() && ! sourceClip.contains (c->getBounds()))
                 c->setVisible (false);
-        else
-        {
-            source.removeFromTop (8);
-            auto row = source.removeFromTop (34);
-            chooseFileButton.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
-            row.removeFromLeft (8);
-            pasteUrlButton.setBounds (row);
-        }
 
         //==== ここから下はスクロールする部分: 音色、(TONE3000)、ミキサー、テンポ ====
         sideScroll.setBounds (right);
@@ -4515,6 +4645,17 @@ void SessionScreen::resized()
         {
             contentWidth -= sideScroll.getScrollBarThickness() + 2;
             contentHeight = layoutColumn (contentWidth);
+        }
+
+        // 「◀」(下の帯を出す) の右端をカードにそろえる (スクロールバーの列にはみ出さない。作者の指示)。
+        // スクロールバーが無いとき (音源のカードをたたんだときなど) はボタンが広がるが、◀ は
+        // スクロールバーがあるときと同じ位置に描く (広がった分を、文字の右の余白にする)
+        if (showExpandButton)
+        {
+            bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth));
+            const auto narrowWidth = right.getWidth() - sideScroll.getScrollBarThickness() - 2;
+            bottomExpandButton.getProperties().set ("textRightInset", contentWidth - narrowWidth);
+            bottomExpandButton.repaint();
         }
 
         sideContent.setSize (contentWidth, contentHeight);

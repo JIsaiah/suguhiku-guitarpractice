@@ -122,6 +122,10 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
         return;
     }
 
+    // 枠も背景も無いボタン (下の帯の ▶ など)。マウスを乗せたときの色は文字の色で見せる
+    if (button.getProperties()["frameless"])
+        return;
+
     if (! button.isEnabled())
         fill = fill.withMultipliedAlpha (0.5f);
     else if (down)
@@ -135,6 +139,24 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
     const bool on = button.getToggleState();
     g.setColour (on ? findColour (ThemeColourIds::accent) : findColour (ThemeColourIds::border));
     g.drawRoundedRectangle (bounds, cornerRadius, highlighted && ! on ? 1.5f : 1.0f);
+}
+
+// ボタンの文字。「textRightInset」の印があるボタンは、右をその分だけ空けた中で真ん中に描く
+// (練習画面の「◀」: ボタンの幅がスクロールバーの有る無しで変わっても、文字の位置は動かさない)
+void AppLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool highlighted, bool down)
+{
+    const auto inset = (int) button.getProperties().getWithDefault ("textRightInset", 0);
+    if (inset <= 0)
+    {
+        juce::LookAndFeel_V4::drawButtonText (g, button, highlighted, down);
+        return;
+    }
+
+    g.setFont (getTextButtonFont (button, button.getHeight()));
+    const auto colourId = button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+    g.setColour (button.findColour (colourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+    g.drawFittedText (button.getButtonText(), button.getLocalBounds().withTrimmedRight (inset).reduced (4, 2),
+                      juce::Justification::centred, 1);
 }
 
 void AppLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& bar, int x, int y, int width, int height, bool vertical,

@@ -1,5 +1,6 @@
 #include "SettingsPanel.h"
 #include "RenderingMode.h"
+#include "ColourWheel.h"
 #include "../Text.h"
 
 namespace
@@ -184,6 +185,8 @@ void SettingsPanel::setUpColourRow (ColourRow& row, const juce::String& name)
     row.hex.onReturnKey = [this, &row] { applyHex (row); };
     row.hex.onFocusLost = [this, &row] { applyHex (row); };
     row.hex.onEscapeKey = [this, &row] { updateColourRow (row); };
+    row.swatch.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    row.swatch.onClick = [this, &row] { showColourWheel (row); };
     row.reset.setButtonText ("既定に戻す"_jp);
     row.reset.onClick = [this, &row]
     {
@@ -217,6 +220,29 @@ void SettingsPanel::applyHex (ColourRow& row)
     updateColourRow (row);   // 入力欄を今の色に戻す
 }
 
+void SettingsPanel::showColourWheel (ColourRow& row)
+{
+    if (theme.isDeathMetal())
+        return;   // デスメタルモード中は、デスメタルの配色を使う (色は変えられない)
+
+    auto wheel = std::make_unique<ColourWheel> (row.getCurrent());
+    // 色の輪が出ている間に設定画面が閉じても、消えた画面に触らないよう SafePointer で確かめる
+    wheel->onChange = [safe = juce::Component::SafePointer (this), &row] (juce::Colour colour)
+    {
+        if (safe == nullptr)
+            return;
+        // アプリ全体の色がすぐ変わる (テーマの知らせで、この画面の入力欄・見本も今の色になる)
+        safe->colourError.setText ({}, juce::dontSendNotification);
+        row.setCustom (colour);
+    };
+
+    // アプリの中に出す (別のウィンドウにしない)。見本の真下に、外を押すと閉じる吹き出しで
+    auto* top = getTopLevelComponent();
+    const auto target = top != nullptr ? top->getLocalArea (&row.swatch, row.swatch.getLocalBounds())
+                                       : row.swatch.getScreenBounds();
+    juce::CallOutBox::launchAsynchronously (std::move (wheel), target, top);
+}
+
 void SettingsPanel::updateColourRow (ColourRow& row)
 {
     const auto current = row.getCurrent();
@@ -229,6 +255,8 @@ void SettingsPanel::updateColourRow (ColourRow& row)
     // デスメタルモード中はデスメタルの配色を使うので、色は変えられない
     const auto editable = ! theme.isDeathMetal();
     row.hex.setEnabled (editable);
+    row.swatch.setEnabled (editable);
+    row.swatch.setTooltip (editable ? "押すと、色の輪で選べます"_jp : juce::String());
     row.reset.setEnabled (editable && row.getCustom().has_value());
 }
 
@@ -260,7 +288,7 @@ void SettingsPanel::updateFromSettings()
     updateColourRow (goodRow);
     colourNote.setText (theme.isDeathMetal()
                             ? "デスメタルモード中は、デスメタルの配色を使います。色を変えるには、モードを切ってください。"_jp
-                            : "「#RRGGBB」の形で入力し、Enter で反映します。背景と文字の色は、読みやすさを保つため変えられません。"_jp,
+                            : "色の見本を押すと、色の輪で選べます (動かすと、すぐ画面に反映します)。「#RRGGBB」でも入力できます。背景と文字の色は、読みやすさを保つため変えられません。"_jp,
                         juce::dontSendNotification);
 
     const auto muted = findColour (ThemeColourIds::textMuted);

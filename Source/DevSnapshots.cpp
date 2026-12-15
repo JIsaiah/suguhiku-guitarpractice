@@ -12,6 +12,7 @@
 #include "UI/SessionScreen.h"
 #include "UI/SessionSetupScreen.h"
 #include "UI/SettingsPanel.h"
+#include "UI/ColourWheel.h"
 #include "UI/RadialMenu.h"
 #include "UI/Icons.h"
 #include "UI/DebugLogPanel.h"
@@ -518,6 +519,34 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     }
                     if (savePng (menu, folder.getChildFile ("popup_menu.png")))
                         log << "wrote popup_menu.png\n";
+                }
+
+                // 下の帯を右へたたんだとき (作者の指示: 右下に ◀ だけ残り、タブ譜・動画が下まで伸びる)。
+                // 設定は一時ファイルなので、作者の設定は変わらない
+                {
+                    appSettings.setBottomBarCollapsed (true);
+                    SessionScreen collapsed (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    snap (collapsed, 1280, 800, "practice_bar_collapsed.png");
+
+                    // 音源のカードもたたんだとき (「◀」の右端がカードとそろうか)
+                    appSettings.setVideoCardCollapsed (true);
+                    SessionScreen bothCollapsed (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    snap (bothCollapsed, 1280, 800, "practice_bar_and_source_collapsed.png");
+                    appSettings.setVideoCardCollapsed (false);
+                    appSettings.setBottomBarCollapsed (false);
+                }
+
+                // 設定の色の輪 (作者の指示: カラーホイール)
+                {
+                    ColourWheel wheel (theme.getPalette().accent);
+                    juce::Image image (juce::Image::ARGB, wheel.getWidth() + 20, wheel.getHeight() + 20, true);
+                    {
+                        juce::Graphics g (image);
+                        g.fillAll (theme.getPalette().panel);
+                        g.drawImageAt (wheel.createComponentSnapshot (wheel.getLocalBounds(), true, 1.0f), 10, 10);
+                    }
+                    if (savePng (image, folder.getChildFile ("colour_wheel.png")))
+                        log << "wrote colour_wheel.png\n";
                 }
 
                 // チューナーを開いたとき (後ろが暗くなる)

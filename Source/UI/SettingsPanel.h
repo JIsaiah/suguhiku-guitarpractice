@@ -35,11 +35,18 @@ private:
         juce::Label unit;
     };
 
-    // 色の見本 (四角)
-    struct Swatch final : public juce::Component
+    // 色の見本 (四角)。押すと色の輪 (カラーホイール) を出す (作者の指示)
+    struct Swatch final : public juce::Component,
+                          public juce::SettableTooltipClient
     {
         juce::Colour colour;
+        std::function<void()> onClick;
         void paint (juce::Graphics& g) override;
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (isEnabled() && getLocalBounds().contains (e.getPosition()) && onClick != nullptr)
+                onClick();
+        }
     };
 
     // HEX で色を変える行: 名前、入力欄、見本、「既定に戻す」
@@ -58,6 +65,7 @@ private:
     void setUpColourRow (ColourRow& row, const juce::String& name);
     void applyHex (ColourRow& row);
     void updateColourRow (ColourRow& row);
+    void showColourWheel (ColourRow& row);   // 見本の下に色の輪を出す。動かすと、その色をすぐ画面に反映する
 
     AppSettings& settings;
     ThemeManager& theme;

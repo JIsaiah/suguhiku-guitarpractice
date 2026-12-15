@@ -127,8 +127,10 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 
     if (frameless)
     {
-        // 枠なし: アイコンの色だけで、マウスを乗せた・押したことを示す
-        if (isEnabled() && (highlighted || down))
+        // 枠なし: アイコンの色だけで、マウスを乗せた・押した・オン (チューナーを開いている間など) を示す。
+        // オンの文字の色 (textColourOnId) は、アクセントの塗りの上に置く白なので、枠なしでは使わない
+        colour = findColour (textColourOffId);
+        if (getToggleState() || (isEnabled() && (highlighted || down)))
             colour = findColour (ThemeColourIds::accent);
         if (down)
             colour = colour.darker (0.2f);

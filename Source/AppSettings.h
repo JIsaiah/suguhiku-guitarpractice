@@ -74,6 +74,10 @@ public:
     bool getVideoCardCollapsed() const;
     void setVideoCardCollapsed (bool collapsed);
 
+    // 練習画面の下の帯 (再生・速度・ループ・メトロノーム) を右へたたんでいるか (帯の右上の ▶ / 右下の ◀)
+    bool getBottomBarCollapsed() const;
+    void setBottomBarCollapsed (bool collapsed);
+
     // 一覧画面で最後に開いていたタブ (0: セッション、1: セットリスト。setlist-mode.md 4.1)
     int getLibraryTab() const noexcept { return libraryTab; }
     void setLibraryTab (int tab);

@@ -37,8 +37,18 @@ MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& s
     showList();
 }
 
-void MainComponent::paintOverChildren (juce::Graphics&)
+void MainComponent::paintOverChildren (juce::Graphics& g)
 {
+    // 練習画面以外 (一覧・新規作成・その上の設定など) は、左下に今のアプリのバージョンを小さく出す (作者の指示)
+    if (dynamic_cast<SessionScreen*> (currentScreen.get()) == nullptr)
+    {
+        g.setColour (getLookAndFeel().findColour (ThemeColourIds::textMuted));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (11.0f)));
+        g.drawText ("v" + juce::String (JUCE_APPLICATION_VERSION_STRING),
+                    getLocalBounds().removeFromBottom (20).removeFromLeft (120).withTrimmedLeft (8),
+                    juce::Justification::centredLeft, false);
+    }
+
     if (! pendingPaintMark.has_value())
         return;
 

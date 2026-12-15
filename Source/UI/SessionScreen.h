@@ -194,11 +194,20 @@ private:
     void toggleVideoCard();
     // 大きな枠 (左) の上で、マウスを 3 秒動かさないとカーソルを隠す。動かすとまた出す (作者の指示。タイマーから)
     void updateCursorHiding();
+    void updateBottomCollapseFade();   // 帯の ▶ を、帯の上にマウスがあるときだけフェードインする
     juce::Point<float> lastMousePosition;
     double lastMouseMoveMs = 0.0;
     bool mainCursorHidden = false;
     bool videoCardCollapsed = false;
     FoldAnimation videoFold { *this };   // 音源のカードを上へたたむ・下へ広げる動き (作者の指示)
+
+    // 下の帯を右へたたむ (作者の指示: 動画・タブ譜の縦の幅を広げる)。たたむと帯は右へすべって消え、
+    // 右のパネルのいちばん下に、パネルと同じ幅の細い「◀ 下の帯を出す」が残る
+    bool bottomBarCollapsed = false;
+    FoldAnimation bottomFold { *this, 220.0 };   // 1 = 帯が出ている、0 = 右へたたんだ
+    juce::TextButton bottomCollapseButton, bottomExpandButton;   // 帯の右上の ▶ / たたんだあと右のパネルの下の「◀ 下の帯を出す」
+    void toggleBottomBar();
+    bool isBottomBarHidden() const noexcept { return bottomBarCollapsed && ! bottomFold.isAnimating(); }
 
     void sendTabTracks();      // タブ譜の音 (MIDI) で鳴らすトラック・音量・ミュートを、タブ譜のページに送る
     bool hasLeadTab() const noexcept    { return session.scorePath.isNotEmpty() && session.leadTrack >= 0; }

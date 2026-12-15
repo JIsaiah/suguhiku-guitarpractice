@@ -64,6 +64,17 @@ void AppSettings::setVideoCardCollapsed (bool collapsed)
     file.setValue ("videoCardCollapsed", collapsed);
 }
 
+bool AppSettings::getBottomBarCollapsed() const
+{
+    return file.getBoolValue ("bottomBarCollapsed", false);
+}
+
+void AppSettings::setBottomBarCollapsed (bool collapsed)
+{
+    // ボタンを押したときだけ変わるので、知らせは出さずに保存する
+    file.setValue ("bottomBarCollapsed", collapsed);
+}
+
 void AppSettings::setScoreEqualBars (bool equal)
 {
     // 練習画面のトグルで変えるだけなので、知らせは出さずに保存する

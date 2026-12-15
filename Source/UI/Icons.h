@@ -36,8 +36,9 @@ namespace Icons
     juce::Image renderAppIcon (int size, juce::Colour accent = juce::Colour (0xffb45309));
 }
 
-// アイコン (と文字) のボタン。背景・枠は普通のボタン (TextButton) と同じ見た目で、文字の代わりにアイコンを描く。
-// ボタンの文字 (setButtonText) があれば、アイコンの横に並べる (「◀◀ 1小節」のような形)
+// アイコン (と文字) のボタン。文字の代わりにアイコンを描く。
+// ボタンの文字 (setButtonText) があれば、アイコンの横に並べる (「◀◀ 5秒」のような形)。
+// 作者の指示 (2026年12月): 枠と背景は描かず、マウスを乗せる・オンのときはアイコンをアクセントの色にする
 class IconButton : public juce::TextButton
 {
 public:
@@ -47,7 +48,7 @@ public:
     void setIcon (const char* iconFile);               // nullptr: アイコンなし (文字だけ)
     void setIconAfterText (bool after) { iconAfterText = after; repaint(); }   // 「1小節 ▶▶」のように、アイコンを文字の右に
     void setIconScale (float scale) { iconScale = scale; repaint(); }          // ボタンの高さに対するアイコンの大きさ
-    // 枠と背景を描かず、アイコンだけにする (練習画面の「戻る」)。マウスを乗せるとアクセントの色になる
+    // 枠と背景を描かず、アイコンだけにする (標準)。false にすると、普通のボタンと同じ枠と背景を描く
     void setFrameless (bool shouldBeFrameless) { frameless = shouldBeFrameless; repaint(); }
     // 右上に小さな丸 (アクセントの色) を出す。練習画面の保存ボタンで「未保存の変更がある」ことを示す
     void setMarked (bool shouldBeMarked) { if (marked != shouldBeMarked) { marked = shouldBeMarked; repaint(); } }
@@ -58,6 +59,6 @@ private:
     const char* icon = nullptr;
     bool iconAfterText = false;
     float iconScale = 0.45f;
-    bool frameless = false;
+    bool frameless = true;
     bool marked = false;
 };

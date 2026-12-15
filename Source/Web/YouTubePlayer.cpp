@@ -184,8 +184,11 @@ void YouTubePlayer::handleEvent (const juce::var& event)
 
     if (type == "error")
     {
-        if (onError != nullptr)
-            onError (describeError (event["code"]));
+        const auto code = event["code"];
+        if (isVideoUnavailable (code) && onVideoUnavailable != nullptr)
+            onVideoUnavailable (describeError (code));
+        else if (onError != nullptr)
+            onError (describeError (code));
         return;
     }
 
@@ -207,6 +210,12 @@ void YouTubePlayer::handleEvent (const juce::var& event)
         if (onStateChanged != nullptr)
             onStateChanged();
     }
+}
+
+bool YouTubePlayer::isVideoUnavailable (const juce::var& code)
+{
+    // 100: 動画が見つからない (削除された・非公開)。"offline" (つながらない) などの文字の値は違う
+    return ! code.isString() && (int) code == 100;
 }
 
 juce::String YouTubePlayer::describeError (const juce::var& code)

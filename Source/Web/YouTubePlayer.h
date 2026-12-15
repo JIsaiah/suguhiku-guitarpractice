@@ -56,6 +56,8 @@ public:
 
     std::function<void()> onStateChanged;                    // 位置や状態が届くたびに (約50msごと)
     std::function<void (const juce::String& message)> onError;
+    // 動画が無くなった (削除された・非公開になった。YouTube のエラー 100)。onError の代わりに呼ぶ
+    std::function<void (const juce::String& message)> onVideoUnavailable;
     std::function<void()> onApiReady;                        // 準備完了 (時間の計測用)
     std::function<void (const juce::String& key)> onKey;     // ページの上で押された再生の操作キー
     std::function<void()> onClicked;                         // 動画を (左のボタンだけで) クリックした
@@ -63,6 +65,7 @@ public:
     void resized() override;
 
     static juce::String describeError (const juce::var& code);
+    static bool isVideoUnavailable (const juce::var& code);
 
 private:
     bool cursorHidden = false;
