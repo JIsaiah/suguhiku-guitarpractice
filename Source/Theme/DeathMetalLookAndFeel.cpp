@@ -28,7 +28,7 @@ void AppLookAndFeel::applyPalette (const Palette& p)
     setColour (juce::TextButton::buttonColourId, p.button);
     setColour (juce::TextButton::buttonOnColourId, p.buttonDown);
     setColour (juce::TextButton::textColourOffId, p.text);
-    setColour (juce::TextButton::textColourOnId, juce::Colours::white);   // オンのボタン (アクセント色の塗り) の文字は白 (作者の指示)
+    setColour (juce::TextButton::textColourOnId, p.onAccent);   // オンのボタン (アクセント色の塗り) の文字。明るいアクセントなら黒、暗いなら白 (作者の指示)
     setColour (juce::Slider::thumbColourId, p.sliderThumb);
     setColour (juce::Slider::trackColourId, p.accent);
     setColour (juce::Slider::backgroundColourId, p.border);
@@ -69,6 +69,11 @@ juce::Font AppLookAndFeel::getLabelFont (juce::Label& label)
     // ラベルが持っている Font は、一度使った書体を中に覚えている。
     // そのまま使うと、デスメタルモードを解除しても Dela Gothic One のままになるので、覚えた書体を捨てた写しを返す
     const auto font = withoutCachedTypeface (label.getFont());
+
+    // スライダーの値 (「80%」「100%」など) は、つまみを動かすと変わり続けるので、数字の幅がそろった文字にする
+    if (dynamic_cast<juce::Slider*> (label.getParentComponent()) != nullptr)
+        return juce::Font (scaled (numericFont (font.getHeight(), font.getStyleFlags())));
+
     return font.withHeight (font.getHeight() * textScale);
 }
 
@@ -83,24 +88,24 @@ juce::Font AppLookAndFeel::getTextButtonFont (juce::TextButton& button, int butt
 {
     // 一覧のタブ (「セッション｜セットリスト」) は大きく太く (作者の指示)
     if (button.getProperties()["segmentedTab"])
-        return scaledFont (juce::jmin (18.0f, (float) buttonHeight * 0.5f), juce::Font::bold);
+        return scaledFont (juce::jmin (DesignTokens::FontSize::subtitle, (float) buttonHeight * 0.5f), juce::Font::bold);
 
     // 文字の大きさを決めてあるボタン (幅の狭いボタンを3つ並べるところなど)
     if (const auto* height = button.getProperties().getVarPointer ("fontHeight"))
         return scaledFont ((float) *height, button.getProperties()["fontBold"] ? juce::Font::bold : juce::Font::plain);
 
-    return scaledFont (juce::jmin (15.0f, (float) buttonHeight * 0.6f));
+    return scaledFont (juce::jmin (DesignTokens::FontSize::body, (float) buttonHeight * 0.6f));
 }
 
 juce::Font AppLookAndFeel::getComboBoxFont (juce::ComboBox& box)
 {
-    return scaledFont (juce::jmin (15.0f, (float) box.getHeight() * 0.6f));
+    return scaledFont (juce::jmin (DesignTokens::FontSize::body, (float) box.getHeight() * 0.6f));
 }
 
-juce::Font AppLookAndFeel::getPopupMenuFont()          { return scaledFont (17.0f); }   // 前は 15 (作者の指示: 小さくて見づらい)
-juce::Font AppLookAndFeel::getAlertWindowMessageFont() { return scaledFont (15.0f); }
-juce::Font AppLookAndFeel::getAlertWindowTitleFont()   { return scaledFont (18.0f, juce::Font::bold); }
-juce::Font AppLookAndFeel::getAlertWindowFont()        { return scaledFont (14.0f); }
+juce::Font AppLookAndFeel::getPopupMenuFont()          { return scaledFont (DesignTokens::FontSize::subtitle); }   // 前は 15 (作者の指示: 小さくて見づらい)
+juce::Font AppLookAndFeel::getAlertWindowMessageFont() { return scaledFont (DesignTokens::FontSize::body); }
+juce::Font AppLookAndFeel::getAlertWindowTitleFont()   { return scaledFont (DesignTokens::FontSize::subtitle, juce::Font::bold); }
+juce::Font AppLookAndFeel::getAlertWindowFont()        { return scaledFont (DesignTokens::FontSize::label); }
 
 //==============================================================================
 // ボタン: 平らで角の丸い形。押している状態 (トグル) はアクセントで塗る
@@ -109,6 +114,13 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
 {
     auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
     auto fill = backgroundColour;
+
+    // 見た目の大きさ ("visualWidth" / "visualHeight"): 押せる範囲 (部品の大きさ) より小さく描く。
+    // 小さいボタンでも、見た目を変えずに押しやすくするため (押せる範囲は 32px 以上を目安に)
+    const auto& props = button.getProperties();
+    if (props.contains ("visualWidth") || props.contains ("visualHeight"))
+        bounds = bounds.withSizeKeepingCentre (props.getWithDefault ("visualWidth", bounds.getWidth()),
+                                               props.getWithDefault ("visualHeight", bounds.getHeight()));
 
     // つながったタブ (一覧の「セッション｜セットリスト」)。帯・区切りの線・選んでいるほうの塗り (左右に動く) は
     // 画面 (SessionListScreen) が描くので、ここでは、選んでいないほうにマウスを乗せたときだけ薄く塗る
@@ -179,7 +191,7 @@ void AppLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar& bar, int
 
 void AppLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool down)
 {
-    const auto fontSize = juce::jmin (15.0f, (float) button.getHeight() * 0.75f);
+    const auto fontSize = juce::jmin (DesignTokens::FontSize::body, (float) button.getHeight() * 0.75f);
     const auto tickWidth = fontSize * 1.1f;
 
     drawTickBox (g, button, 4.0f, ((float) button.getHeight() - tickWidth) * 0.5f, tickWidth, tickWidth,
@@ -398,6 +410,6 @@ void AppLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle
 void AppLookAndFeel::drawPopupMenuSectionHeader (juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& sectionName)
 {
     g.setColour (findColour (ThemeColourIds::textMuted));
-    g.setFont (scaledFont (13.0f, juce::Font::bold));
+    g.setFont (scaledFont (DesignTokens::FontSize::label, juce::Font::bold));
     g.drawFittedText (sectionName, area.reduced (menuSidePadding, 0).withTrimmedTop (4), juce::Justification::bottomLeft, 1);
 }

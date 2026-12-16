@@ -215,6 +215,11 @@ private:
     juce::TextButton bottomCollapseButton, bottomExpandButton;   // 帯の右上の ▶ / たたんだあと右のパネルの下の「◀ 下の帯を出す」
     void toggleBottomBar();
     bool isBottomBarHidden() const noexcept { return bottomBarCollapsed && ! bottomFold.isAnimating(); }
+    // 動いている間は画面全体を並べ直さず、帯の中の部品をずらして帯の場所だけ描き直す (1コマを軽くする)
+    std::vector<juce::Component*> bottomBarComponents();
+    void applyBottomBarShift();
+    juce::Rectangle<int> bottomBarRestArea;                     // ずらす前の帯の場所 (resized で決める)
+    std::vector<juce::Rectangle<int>> bottomBarRestBounds, bottomRestDividers;
 
     void sendTabTracks();      // タブ譜の音 (MIDI) で鳴らすトラック・音量・ミュートを、タブ譜のページに送る
     bool hasLeadTab() const noexcept    { return session.scorePath.isNotEmpty() && session.leadTrack >= 0; }
@@ -346,7 +351,7 @@ private:
     bool pluginStateChanged = false;   // プラグインのつまみを動かした (保存されていない)
     // タブ譜の編集 (.gp の音のフレット)。保存するときに .gp のファイルへ書き込む (GpScoreEdit)。タブ譜を読み直したら捨てる
     std::vector<GpScoreEdit::NoteEdit> scoreEdits;
-    juce::String pluginBaselineState;  // 読み込んだとき・保存したときのプラグインの状態 (比べる元)
+    juce::String pluginBaselineState;  // 読み込んだとき・保存したときのプラグインのつまみの値 (比べる元。getParameterFingerprint)
     bool pluginScrollPending = false;  // 次に並べたとき、TONE3000 のカードの全体が見えるところまでスクロールする
     bool relayoutPending = false;      // 並べ直しを次のメッセージで行う予定がある
     int pluginStateCheckCountdown = 0;

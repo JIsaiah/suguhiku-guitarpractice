@@ -94,7 +94,7 @@ void AppOverlay::showOver (juce::Component* near, juce::ModalComponentManager::C
 
 void AppOverlay::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colours::black.withAlpha (0.35f));
+    AppLookAndFeel::fillScrim (g);
     const auto box = getBox().toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (box, 10.0f);
@@ -111,7 +111,7 @@ void AppOverlay::resized()
 AppDialog::AppDialog (const juce::String& title, const juce::String& message, juce::MessageBoxIconType, juce::Component* associatedComponent)
     : titleText (title), messageText (message), associated (associatedComponent)
 {
-    errorLabel.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f, juce::Font::bold)));
+    errorLabel.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold)));
     errorLabel.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (errorLabel);
 }
@@ -123,11 +123,11 @@ void AppDialog::addTextEditor (const juce::String& name, const juce::String& ini
     if (label.isNotEmpty())
     {
         f.label = std::make_unique<juce::Label> (juce::String(), label);
-        f.label->setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+        f.label->setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         addAndMakeVisible (*f.label);
     }
     f.editor = std::make_unique<juce::TextEditor> (name, isPasswordBox ? (juce::juce_wchar) 0x2022 : 0);
-    f.editor->setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+    f.editor->setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
     // 文字を入力欄の高さの真ん中に (前は上に寄っていた。作者の指示: 一覧の「詳細を編集」など)
     f.editor->setJustification (juce::Justification::centredLeft);
     f.editor->setText (initialContents, false);
@@ -147,7 +147,7 @@ void AppDialog::addComboBox (const juce::String& name, const juce::StringArray& 
     if (label.isNotEmpty())
     {
         f.label = std::make_unique<juce::Label> (juce::String(), label);
-        f.label->setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+        f.label->setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         addAndMakeVisible (*f.label);
     }
     f.combo = std::make_unique<juce::ComboBox> (name);
@@ -255,7 +255,7 @@ void AppDialog::paint (juce::Graphics& g)
 
     auto area = getBox().reduced (padding);
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText (titleText, area.removeFromTop (28), juce::Justification::centredLeft, true);
 
     if (messageText.isNotEmpty())
@@ -269,7 +269,7 @@ void AppDialog::paint (juce::Graphics& g)
 juce::TextLayout AppDialog::makeMessageLayout (float width) const
 {
     juce::AttributedString text;
-    text.append (messageText, juce::Font (AppLookAndFeel::scaled (juce::FontOptions (14.5f))), findColour (juce::Label::textColourId));
+    text.append (messageText, juce::Font (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label))), findColour (juce::Label::textColourId));
     text.setWordWrap (juce::AttributedString::byWord);
     juce::TextLayout layout;
     layout.createLayout (text, width);
@@ -322,7 +322,7 @@ void AppDialog::layoutBox (juce::Rectangle<int> box)
     for (auto it = buttons.rbegin(); it != buttons.rend(); ++it)
     {
         auto& b = *it->button;
-        const auto width = juce::jmax (110, juce::GlyphArrangement::getStringWidthInt (juce::Font (AppLookAndFeel::scaled (juce::FontOptions (15.0f))),
+        const auto width = juce::jmax (110, juce::GlyphArrangement::getStringWidthInt (juce::Font (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body))),
                                                                                       b.getButtonText()) + 32);
         b.setBounds (row.removeFromRight (width));
         row.removeFromRight (8);
@@ -404,7 +404,7 @@ void AppPanelOverlay::paint (juce::Graphics& g)
     auto bar = getBox().removeFromTop (titleHeight).reduced (12, 0);
     bar.removeFromLeft (BackButton::size + 4);   // 戻る矢印の右に題
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText (titleText, bar, juce::Justification::centredLeft, true);
     g.setColour (findColour (ThemeColourIds::border));
     g.fillRect (getBox().getX() + 1, getBox().getY() + titleHeight - 1, getBox().getWidth() - 2, 1);

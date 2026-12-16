@@ -13,6 +13,17 @@ public:
     static inline float textScale = 1.0f;
     static juce::FontOptions scaled (juce::FontOptions font) { return font.withHeight (font.getHeight() * textScale); }
 
+    // 数字だけの表示 (再生時間・ms・セント) の文字。Segoe UI は数字の幅がそろっているので、値が変わっても横に揺れない。
+    // 倍率は掛けない (自分で描くときは scaled() で包む。ラベルは getLabelFont が掛ける)
+    static juce::FontOptions numericFont (float size, int style = juce::Font::plain)
+    {
+        return juce::FontOptions (DesignTokens::Font::numeric, size, style);
+    }
+
+    // 後ろの画面を暗くする幕 (ダイアログ・ポップアップ・丸いメニュー・チューナーの後ろ)。濃さはアプリ中でそろえる。
+    // amount: 0〜1 (開くときのアニメーション用)
+    static void fillScrim (juce::Graphics& g, float amount = 1.0f) { g.fillAll (juce::Colours::black.withAlpha (0.4f * amount)); }
+
     // 一覧の選んでいる行 (・マウスを乗せた行) の塗り。ボタンと同じ角の丸みにする (四角だと浮いて見える。作者の指示)
     static void fillListHighlight (juce::Graphics& g, juce::Rectangle<int> row, juce::Colour colour)
     {

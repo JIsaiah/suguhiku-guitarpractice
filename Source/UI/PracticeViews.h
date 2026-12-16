@@ -23,7 +23,7 @@ public:
         g.setColour (findColour (ThemeColourIds::border));
         g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
         g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
         g.drawFittedText (text, getLocalBounds().reduced (12), juce::Justification::centred, 6);
     }
 
@@ -100,14 +100,14 @@ public:
         if (audioMode)
         {
             g.setColour (findColour (juce::Label::textColourId));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (56.0f, juce::Font::bold)));
+            g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::display, juce::Font::bold)));
             g.drawText (timeText, bounds.withSizeKeepingCentre (bounds.getWidth(), 90), juce::Justification::centred);
 
             g.setColour (findColour (ThemeColourIds::textMuted));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
             g.drawText ("ローカル音源: "_jp + audioName, bounds.withSizeKeepingCentre (bounds.getWidth() - 24, 30).translated (0, -70),
                         juce::Justification::centred, true);
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (14.0f)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
             g.drawText ("クリックで再生・停止"_jp, bounds.withSizeKeepingCentre (bounds.getWidth(), 30).translated (0, 70),
                         juce::Justification::centred);
             return;
@@ -116,23 +116,23 @@ public:
         if (emptySession)
         {
             g.setColour (findColour (juce::Label::textColourId));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (22.0f, juce::Font::bold)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::title, juce::Font::bold)));
             g.drawText ("タブ譜か音源を選んでください"_jp, bounds.withSizeKeepingCentre (bounds.getWidth(), 40).translated (0, -60),
                         juce::Justification::centred);
             g.setColour (findColour (ThemeColourIds::textMuted));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (14.0f)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
             g.drawText ("どちらか一方だけでも練習できます。あとから両方そろえることもできます"_jp,
                         bounds.withSizeKeepingCentre (bounds.getWidth(), 24).translated (0, -26), juce::Justification::centred);
             return;
         }
 
         g.setColour (findColour (juce::Label::textColourId));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (56.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::display, juce::Font::bold)));
         g.drawText ("小節 "_jp + juce::String (bar) + "   拍 "_jp + juce::String (beat),
                     bounds.withSizeKeepingCentre (bounds.getWidth(), 90), juce::Justification::centred);
 
         g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (14.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         g.drawText ("タブ譜がありません。上の「タブ譜を選択」から選べます (Guitar Pro、PDF、MusicXML)"_jp,
                     bounds.withSizeKeepingCentre (bounds.getWidth(), 30).translated (0, 70), juce::Justification::centred);
     }
@@ -229,7 +229,7 @@ public:
 
         // 右端に「経過 / 長さ」
         g.setColour (findColour (juce::Label::textColourId));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (24.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::heading, juce::Font::bold)));
         g.drawText (formatTime (shown) + " / " + formatTime (length), getTimeArea(), juce::Justification::centredRight);
 
         const bool active = hovering || dragging;
@@ -291,7 +291,7 @@ public:
         {
             const auto x = xFor (mark.seconds);
             const auto tip = bar.getY() + 1.0f;                                    // ピンの先 (バーに触れる)
-            const auto size = juce::jlimit (14.0f, 22.0f, tip - 2.0f);           // 枠の上の端からはみ出さない大きさ
+            const auto size = juce::jlimit (DesignTokens::FontSize::label, DesignTokens::FontSize::title, tip - 2.0f);           // 枠の上の端からはみ出さない大きさ
             const auto pin = juce::Rectangle<float> (x - size * 0.5f, tip - size, size, size);
             Icons::draw (g, Icons::marker, pin, findColour (ThemeColourIds::accent));
 
@@ -567,7 +567,7 @@ private:
 
             if (whole)
             {
-                g.setFont (AppLookAndFeel::scaled (juce::FontOptions (11.0f)));
+                g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption)));
                 g.drawText (formatTime (seconds), juce::Rectangle<float> (x + 3.0f, area.getY(), 60.0f, 14.0f),
                             juce::Justification::topLeft);
             }
@@ -585,10 +585,10 @@ private:
         // 右端: ミリ秒までの時刻と、操作の案内
         auto timeArea = getTimeArea();
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (22.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::title, juce::Font::bold)));
         g.drawFittedText (formatTimeMs (dragSeconds), timeArea.removeFromTop (getHeight() * 2 / 3), juce::Justification::centredRight, 1);
         g.setColour (text.withAlpha (0.6f));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (11.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption)));
         g.drawFittedText ("左右で調整 (Shift で細かく・端で止めると先へ)・離すと移動"_jp, timeArea, juce::Justification::centredRight, 1);
     }
 
@@ -612,7 +612,8 @@ private:
     // 数字が変わるたびにバーの長さが変わらないよう、決まった見本の文字列で測る
     int getTimeWidth() const
     {
-        const auto font = juce::Font (AppLookAndFeel::scaled (juce::FontOptions (24.0f, juce::Font::bold)));
+        // 描くときと同じ文字 (数字の幅がそろった文字) で測る。違う文字で測ると、幅が足りずに「…」になる
+        const auto font = juce::Font (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::heading, juce::Font::bold)));
         return (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, "00:00.0 / 00:00.0")) + 4;
     }
 
@@ -673,7 +674,7 @@ public:
 
         valueLabel.setEditable (true, false, false);
         valueLabel.setJustificationType (juce::Justification::centred);
-        valueLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        valueLabel.setFont (AppLookAndFeel::numericFont (DesignTokens::FontSize::body, juce::Font::bold));
         valueLabel.setTooltip ("クリックすると、数値 (ms) を入力できます"_jp);
         valueLabel.setMouseCursor (juce::MouseCursor::IBeamCursor);
         valueLabel.onEditorShow = [this]
@@ -824,7 +825,7 @@ public:
         g.strokePath (arc, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
         g.drawText ("読み込み中…"_jp, getLocalBounds().withSizeKeepingCentre (getWidth(), 24).translated (0, 30),
                     juce::Justification::centred);
     }
@@ -836,7 +837,7 @@ class DimOverlay final : public juce::Component
 public:
     std::function<void()> onClick;
 
-    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black.withAlpha (0.45f)); }
+    void paint (juce::Graphics& g) override { AppLookAndFeel::fillScrim (g); }
     void mouseDown (const juce::MouseEvent&) override { if (onClick != nullptr) onClick(); }
 };
 
@@ -926,7 +927,7 @@ public:
     explicit SectionHeading (const juce::String& text = {})
     {
         setText (text, juce::dontSendNotification);
-        setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        setFont (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold));
         setBorderSize ({ 0, 2, 0, 2 });
     }
 
@@ -990,7 +991,7 @@ public:
         auto area = getLocalBounds().toFloat();
 
         // 左に拍子 ("4/4")
-        const auto labelSize = large ? area.getHeight() * 0.32f : 13.0f;
+        const auto labelSize = large ? area.getHeight() * 0.32f : DesignTokens::FontSize::label;
         g.setColour (findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (labelSize, juce::Font::bold)));
         g.drawText (juce::String (count) + "/" + juce::String (unit), area.removeFromLeft (labelSize * 2.6f),
@@ -1085,7 +1086,7 @@ public:
         g.drawRoundedRectangle (bounds, 18.0f, 1.5f);
 
         g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         g.drawText ("クリックで閉じる"_jp, getLocalBounds().removeFromBottom (30), juce::Justification::centred);
     }
 

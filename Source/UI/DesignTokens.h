@@ -77,11 +77,14 @@ namespace DesignTokens
 
     namespace FontSize
     {
-        inline constexpr int caption = 12;
-        inline constexpr int body = 15;
-        inline constexpr int title = 20;
-        inline constexpr int heading = 28;
-        inline constexpr int display = 56;
+        inline constexpr float caption = 12.0f;
+        inline constexpr float label = 14.0f;
+        inline constexpr float body = 16.0f;
+        inline constexpr float subtitle = 18.0f;
+        inline constexpr float title = 22.0f;
+        inline constexpr float heading = 26.0f;
+        inline constexpr float display = 56.0f;
+        inline constexpr float tuner = 64.0f;
     }
 
     namespace Space

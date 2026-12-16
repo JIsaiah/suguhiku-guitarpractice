@@ -32,7 +32,7 @@ void SessionFolderList::setItems (std::vector<SessionFolders::Item> newItems, co
 
 juce::Font SessionFolderList::nameFont (bool special) const
 {
-    return AppLookAndFeel::scaled (juce::FontOptions (15.0f, special ? juce::Font::bold : juce::Font::plain));
+    return AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, special ? juce::Font::bold : juce::Font::plain));
 }
 
 // 名前を書く場所 (件数・フォルダの形の右)
@@ -87,7 +87,7 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
     auto area = juce::Rectangle<int> (0, 0, width, height).reduced (10, 0);
 
     g.setColour (textColour.withAlpha (0.6f));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawText (juce::String (item.count), area.removeFromRight (36), juce::Justification::centredRight);
 
     // 「すべて」「フォルダなし」は、名前のフォルダと区別がつくよう、少し薄く・太く
@@ -172,7 +172,7 @@ void SessionFolderList::paint (juce::Graphics& g)
 
     // 見出し (一覧の列の見出しと同じ高さ・文字)
     g.setColour (findColour (ThemeColourIds::textMuted));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (12.5f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold)));
     g.drawText ("フォルダー"_jp, getHeadingArea().withTrimmedLeft (10), juce::Justification::centredLeft);
 }
 

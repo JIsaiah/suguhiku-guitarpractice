@@ -9,24 +9,6 @@ namespace
     constexpr double inTuneCents = 5.0;   // これ以内なら「合っている」
     constexpr int segmentsPerSide = 10;   // 片側の目盛りの数 (1つ 5 セント)
 
-    // 標準チューニングの弦 (MIDI 番号 → 弦の番号)。7弦・8弦ギターの低い弦も含める
-    // (ほかの音でも、音名とずれは出る。弦の番号が出ないだけ)
-    int guitarStringFor (int midi)
-    {
-        switch (midi)
-        {
-            case 30: return 8;  // F#1 (8弦)
-            case 35: return 7;  // B1 (7弦)
-            case 40: return 6;  // E2
-            case 45: return 5;  // A2
-            case 50: return 4;  // D3
-            case 55: return 3;  // G3
-            case 59: return 2;  // B3
-            case 64: return 1;  // E4
-            default: return 0;
-        }
-    }
-
     juce::FontOptions font (float size, int style = juce::Font::plain)
     {
         return AppLookAndFeel::scaled (juce::FontOptions (size, style));
@@ -158,7 +140,7 @@ void TunerPanel::paint (juce::Graphics& g)
         g.setColour (on ? accent : border);
         g.fillPath (p);
         g.setColour (on ? text : muted);
-        g.setFont (font (12.0f));
+        g.setFont (font (DesignTokens::FontSize::caption));
         g.drawText (label, r.withTop (juce::roundToInt (tri.getBottom()) + 4).withHeight (18), juce::Justification::centredTop);
     };
     // 低いときは右向き (上げる)、高いときは左向き (下げる) の矢印が点く
@@ -170,21 +152,14 @@ void TunerPanel::paint (juce::Graphics& g)
     {
         const auto midi = (int) std::round (69.0 + 12.0 * std::log2 (frequency / 440.0));
         g.setColour (inTune ? good : text);
-        g.setFont (font (64.0f, juce::Font::bold));
+        g.setFont (font (DesignTokens::FontSize::tuner, juce::Font::bold));
         g.drawText (noteNames[((midi % 12) + 12) % 12], noteRow, juce::Justification::centred);
-
-        const auto stringNumber = guitarStringFor (midi);
-        if (stringNumber > 0)
-        {
-            g.setColour (muted);
-            g.setFont (font (13.0f));
-            g.drawText (juce::String (stringNumber) + "弦"_jp, noteRow.removeFromRight (40).removeFromTop (28), juce::Justification::centredLeft);
-        }
+        // 「〇弦」は出さない (作者の指示)
     }
     else
     {
         g.setColour (muted);
-        g.setFont (font (16.0f));
+        g.setFont (font (DesignTokens::FontSize::body));
         g.drawText ("弦を1本鳴らしてください"_jp, noteRow, juce::Justification::centred);
     }
 
@@ -223,7 +198,7 @@ void TunerPanel::paint (juce::Graphics& g)
     // ---- 数値 ----
     area.removeFromTop (8);
     auto info = area.removeFromTop (22);
-    g.setFont (font (13.0f));
+    g.setFont (font (DesignTokens::FontSize::label));
     g.setColour (muted);
     g.drawText ("-50", info, juce::Justification::centredLeft);
     g.drawText ("+50", info, juce::Justification::centredRight);
@@ -231,7 +206,8 @@ void TunerPanel::paint (juce::Graphics& g)
     if (hasNote)
     {
         g.setColour (inTune ? good : text);
-        g.setFont (font (15.0f, inTune ? juce::Font::bold : juce::Font::plain));
+        // セントと Hz は数字の幅がそろった文字で (値が変わっても横に揺れない)
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::body, inTune ? juce::Font::bold : juce::Font::plain)));
         const auto cents = juce::roundToInt (targetCents);
         g.drawText ((inTune ? "OK   "_jp : juce::String()) + (cents > 0 ? "+" : "") + juce::String (cents) + " cent   "
                         + juce::String (frequency, 1) + " Hz",

@@ -40,13 +40,13 @@ void SessionPickerPanel::paintListBoxItem (int row, juce::Graphics& g, int width
     if (count > 0)
     {
         g.setColour (listBox.findColour (ThemeColourIds::accent));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         g.drawText (count == 1 ? "追加済み"_jp : "追加済み×"_jp + juce::String (count),
                     area.removeFromRight (90), juce::Justification::centredRight);
     }
 
     g.setColour (listBox.findColour (juce::ListBox::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
     g.drawText (entry.title.isEmpty() ? "(無題)"_jp : entry.title, area, juce::Justification::centredLeft, true);
 }
 
@@ -78,12 +78,12 @@ void SessionPickerPanel::paint (juce::Graphics& g)
 
     auto header = getLocalBounds().reduced (16, 0).removeFromTop (72);
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (17.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText ("「"_jp + targetName + "」に追加"_jp, header.removeFromTop (44).withTrimmedLeft (BackButton::size - 8),
                 juce::Justification::bottomLeft, true);   // 戻る矢印の右
 
     g.setColour (findColour (ThemeColourIds::textMuted));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawText ("クリックするたびに、末尾に1曲追加します"_jp, header, juce::Justification::centredLeft, true);
 
     if (sessions.empty())

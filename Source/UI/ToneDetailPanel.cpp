@@ -267,7 +267,7 @@ void ToneDetailPanel::paint (juce::Graphics& g)
     g.drawRoundedRectangle (bounds, 12.0f, 1.0f);
 
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (font (18.0f, juce::Font::bold));
+    g.setFont (font (DesignTokens::FontSize::subtitle, juce::Font::bold));
     g.drawText ("音色の設定"_jp, getLocalBounds().reduced (24, 16).removeFromTop (28).withTrimmedLeft (BackButton::size - 8),
                 juce::Justification::centredLeft);   // 戻る矢印の右
 
@@ -276,7 +276,7 @@ void ToneDetailPanel::paint (juce::Graphics& g)
     {
         auto r = area;
         g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (font (13.0f));
+        g.setFont (font (DesignTokens::FontSize::label));
         g.drawText (name, r.removeFromLeft (60), juce::Justification::centredLeft);
 
         auto bar = r.toFloat().reduced (0.0f, 5.0f);

@@ -194,7 +194,11 @@ def make_cpp(tokens) -> str:
         out.append("    {")
         for k, v in tokens[group].items():
             if not k.startswith("$"):
-                out.append(f"        inline constexpr int {k} = {v};")
+                # 文字の大きさは juce::FontOptions にそのまま渡せるよう float にする
+                if group == "fontSize":
+                    out.append(f"        inline constexpr float {k} = {float(v)}f;")
+                else:
+                    out.append(f"        inline constexpr int {k} = {v};")
         out.append("    }")
         out.append("")
 

@@ -30,6 +30,9 @@ public:
 
     juce::AudioPluginInstance& getInstance() noexcept { return *instance; }
     juce::MemoryBlock getState() const;
+    // つまみ (パラメーター) の値を並べた文字列。つまみを動かしたかを比べるのに使う
+    // (getState はプラグインが読み込み後に自分で書き換えることがあり、触っていなくても変わるため)
+    juce::String getParameterFingerprint() const;
     juce::String getName() const;
     const juce::File& getFile() const noexcept { return file; }
     double getSampleRate() const noexcept { return sampleRate; }

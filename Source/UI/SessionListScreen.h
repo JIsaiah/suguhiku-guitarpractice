@@ -13,6 +13,7 @@
 #include "Icons.h"
 #include "SessionPickerPanel.h"
 #include "SetlistPanel.h"
+#include "SmoothScroll.h"
 
 // 起動直後の画面。保存済みのセッションを選んで開く (設計書 4.1 の 1)
 // 上部のタブで「セッション」と「セットリスト」を切り替える (setlist-mode.md 4.1)
@@ -188,7 +189,9 @@ private:
     // 画面の書き換えの合図 (タブの塗りとキーボードの枠で共用)。合図は「その書き換えの時刻」を渡してくれるので、それで動きを決める。
     // 合図がメッセージの列を通って届くまでの遅れ (毎回ばらつく) に左右されず、動きがなめらかになる
     std::unique_ptr<juce::VBlankAttachment> frameVBlank;
-    void ensureFrameVBlank();          // 動きを始めるときに作る (一度作ったら、画面が消えるまで残す)
+    // ホイールで一覧・セットリストが飛ばずに流れる (一覧の部品より後に置く: 先に消えるように)
+    SmoothScroll sessionsScroll { *listBox.getViewport() }, setlistsScroll { setlistPanel.getViewport() };
+    void ensureFrameVBlank();         // 動きを始めるときに作る (一度作ったら、画面が消えるまで残す)
     void onFrame (double timestampSec);
     bool isAnimating() const;
 

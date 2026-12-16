@@ -288,7 +288,7 @@ void RadialMenu::Window::paint (juce::Graphics& g)
     //   扇形 = 面の色 (カードと同じ)、区切りと外周 = 枠線の色、文字 = ふつうの文字の色。
     //   選んでいる扇形だけ、アクセントの色 (選ばれている音色のボタンと同じ)
     const auto ease = 1.0f - std::pow (1.0f - openAmount, 3.0f);   // 最初は速く、最後はゆっくり
-    g.fillAll (juce::Colours::black.withAlpha (0.32f * ease));
+    AppLookAndFeel::fillScrim (g, ease);
 
     const auto panel = findColour (ThemeColourIds::panel);
     const auto border = findColour (ThemeColourIds::border);
@@ -345,9 +345,10 @@ void RadialMenu::Window::paint (juce::Graphics& g)
         // 文字: 扇形の真ん中あたり。選ぶと大きく・太くなる
         const auto angle = (float) i * step;
         const auto at = centre.getPointOnCircumference (radius * 0.62f + radius * 0.05f * amount, angle);
-        const auto fontSize = 22.0f + 6.0f * amount;
-        // 選んでいる操作の名前は白 (作者の指示。アクセントの色の扇形の上で読みやすく)。選ばれ具合に合わせて、なめらかに変わる
-        const auto colour = ! enabled ? muted : text.interpolatedWith (juce::Colours::white, amount);
+        const auto fontSize = DesignTokens::FontSize::title + (DesignTokens::FontSize::heading - DesignTokens::FontSize::title) * amount;
+        // 選んでいる操作の名前は、アクセントの色の扇形の上で読める色 (明るいアクセントなら黒、暗いなら白。作者の指示)。
+        // 選ばれ具合に合わせて、なめらかに変わる
+        const auto colour = ! enabled ? muted : text.interpolatedWith (findColour (ThemeColourIds::onAccent), amount);
         g.setColour (colour);
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (fontSize, amount > 0.5f && enabled ? juce::Font::bold : juce::Font::plain)));
         g.drawFittedText (items[(size_t) i].label,
@@ -366,7 +367,7 @@ void RadialMenu::Window::paint (juce::Graphics& g)
     g.setColour (border);
     g.drawEllipse (hub, 1.0f);
     g.setColour (muted);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawFittedText (hovered < 0 ? "離すと閉じる"_jp : juce::String(),
                       hub.reduced (6.0f).toNearestInt(), juce::Justification::centred, 2);
 

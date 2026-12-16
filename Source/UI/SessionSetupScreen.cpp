@@ -26,11 +26,13 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
                          &sourceValue, &scoreValue, &bpmNote })
         addAndMakeVisible (label);
 
-    titleEditor.setTextToShowWhenEmpty ("必須。音源やタブ譜を選ぶと自動で入ります"_jp, juce::Colours::grey);
+    // 入力欄の中の案内と補足の文字は、テーマの「補助の文字」の色 (固定のグレーだと、ライトテーマで薄すぎる)
+    const auto muted = findColour (ThemeColourIds::textMuted);
+    titleEditor.setTextToShowWhenEmpty ("必須。音源やタブ譜を選ぶと自動で入ります"_jp, muted);
     titleEditor.onTextChange = [this] { session.title = titleEditor.getText().trim(); updateState(); };
-    artistEditor.setTextToShowWhenEmpty ("タブ譜に書かれていれば自動で入ります"_jp, juce::Colours::grey);
+    artistEditor.setTextToShowWhenEmpty ("タブ譜に書かれていれば自動で入ります"_jp, muted);
     artistEditor.onTextChange = [this] { session.artist = artistEditor.getText().trim(); };
-    tuningEditor.setTextToShowWhenEmpty ("例: E Standard、Drop D。タブ譜から自動で入ります"_jp, juce::Colours::grey);
+    tuningEditor.setTextToShowWhenEmpty ("例: E Standard、Drop D。タブ譜から自動で入ります"_jp, muted);
     tuningEditor.onTextChange = [this] { session.tuning = tuningEditor.getText().trim(); };
     for (auto* editor : { &titleEditor, &artistEditor, &tuningEditor })
     {
@@ -62,7 +64,7 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
         session.tempoOrigin = TempoOrigin::manual;
         bpmNote.setText ({}, juce::dontSendNotification);
     };
-    bpmNote.setColour (juce::Label::textColourId, juce::Colours::grey);
+    bpmNote.setColour (juce::Label::textColourId, muted);
     addAndMakeVisible (bpmSlider);
 
     tapButton.setButtonText ("TAP");

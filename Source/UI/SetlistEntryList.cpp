@@ -80,7 +80,7 @@ void SetlistEntryList::paint (juce::Graphics& g)
         const auto found = library.contains (entry.sessionId);
 
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions ("Segoe UI", 16.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::Font::numeric, DesignTokens::FontSize::body, juce::Font::bold)));
         g.drawText (juce::String (i + 1), row.removeFromLeft (numberWidth), juce::Justification::centredLeft);
 
         // 右の「▶ ここから再生」(作者のレイアウト。見つからない曲には出さない)
@@ -93,7 +93,7 @@ void SetlistEntryList::paint (juce::Graphics& g)
             g.setColour (hot ? accent : findColour (ThemeColourIds::border));
             g.drawRoundedRectangle (button.reduced (0.5f), 6.0f, hot ? 1.5f : 1.0f);
             g.setColour (findColour (juce::TextButton::textColourOffId));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f, juce::Font::bold)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold)));
             g.drawText ("▶ ここから再生"_jp, button, juce::Justification::centred);
         }
         row.removeFromRight (120 + 12);
@@ -101,14 +101,14 @@ void SetlistEntryList::paint (juce::Graphics& g)
         if (! found)
         {
             g.setColour (muted.withMultipliedAlpha (0.7f));
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
             g.drawText ("見つかりません (右クリックで外せます)"_jp, row, juce::Justification::centredLeft);
             continue;
         }
 
         const auto length = library.getLengthSeconds (entry.sessionId);
         g.setColour (muted);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions ("Segoe UI", 14.0f, juce::Font::plain)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::Font::numeric, DesignTokens::FontSize::label, juce::Font::plain)));
         g.drawText (length > 0.0 ? formatDuration (length) : juce::String ("--:--"),
                     row.removeFromRight (64), juce::Justification::centredRight);
 
@@ -116,13 +116,13 @@ void SetlistEntryList::paint (juce::Graphics& g)
         if (marks.isNotEmpty())
         {
             g.setColour (accent);
-            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
             g.drawText (marks, row.removeFromRight (140), juce::Justification::centredRight);
         }
 
         const auto title = library.getTitle (entry.sessionId);
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));
         g.drawText (title.isEmpty() ? "(無題)"_jp : title, row.withTrimmedRight (8), juce::Justification::centredLeft, true);
     }
 

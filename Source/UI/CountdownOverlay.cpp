@@ -31,18 +31,18 @@ void CountdownOverlay::paint (juce::Graphics& g)
     const auto block = area.withSizeKeepingCentre (area.getWidth(), (int) numberHeight + 80);
 
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions ("Segoe UI", numberHeight, juce::Font::bold));
+    g.setFont (juce::FontOptions (DesignTokens::Font::numeric, numberHeight, juce::Font::bold));
     if (number > 0)
         g.drawText (juce::String (number), block.withHeight ((int) numberHeight), juce::Justification::centred);
 
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (26.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::heading, juce::Font::bold)));
     g.drawText (caption, block.withTrimmedTop ((int) numberHeight + 8).withHeight (36), juce::Justification::centred, true);
 
     if (number <= 0)
         return;
 
     g.setColour (juce::Colours::white.withAlpha (0.85f));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
     g.drawText ("▶ をもう一度押すと、すぐに始めます"_jp, block.withTrimmedTop ((int) numberHeight + 46).withHeight (24),
                 juce::Justification::centred, true);
 }

@@ -180,7 +180,7 @@ void SetlistCard::paint (juce::Graphics& g)
     header.removeFromLeft (24);
 
     g.setColour (findColour (juce::Label::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     // 名前と、決めていればライブの日 (作者のレイアウト: 「セットリスト2　—　2026/11/21」)
     const auto title = setlist.liveDate.isEmpty() ? setlist.name
                                                   : setlist.name + "　—　"_jp + Setlist::formatLiveDate (setlist.liveDate);
@@ -188,7 +188,7 @@ void SetlistCard::paint (juce::Graphics& g)
                 juce::Justification::bottomLeft, true);
 
     g.setColour (findColour (ThemeColourIds::textMuted));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawText (setlist.entries.empty() ? "曲がありません。開いて「＋ 曲を追加」から追加できます"_jp : describeSummary(),
                 header.withTrimmedTop (headerHeight / 2 + 4), juce::Justification::topLeft, true);
 
@@ -209,9 +209,9 @@ void SetlistCard::paint (juce::Graphics& g)
 
     row = row.reduced (SetlistEntryList::contentInset, 0);
     g.setColour (adding ? findColour (ThemeColourIds::accent) : findColour (juce::Label::textColourId));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText ("+", row.removeFromLeft (SetlistEntryList::numberWidth), juce::Justification::centredLeft);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (15.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));
     g.drawText ("曲を追加"_jp, row, juce::Justification::centredLeft);
 }
 
@@ -354,13 +354,13 @@ namespace
             : onDone (std::move (done))
         {
             title.setText ("ライブの日"_jp, juce::dontSendNotification);
-            title.setFont (AppLookAndFeel::scaled (juce::FontOptions (18.0f, juce::Font::bold)));
+            title.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
             hint.setText ("YYYY/MM/DD・MM/DDのように入力してください"_jp, juce::dontSendNotification);
-            hint.setFont (AppLookAndFeel::scaled (juce::FontOptions (14.0f)));
-            error.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f, juce::Font::bold)));
+            hint.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
+            error.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold)));
 
             editor.setText (initial, false);
-            editor.setFont (AppLookAndFeel::scaled (juce::FontOptions (17.0f)));
+            editor.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle)));
             editor.onReturnKey = [this] { submit(); };
             editor.onEscapeKey = [this] { close(); };
             editor.onTextChange = [this] { error.setText ({}, juce::dontSendNotification); };
@@ -388,7 +388,7 @@ namespace
 
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (juce::Colours::black.withAlpha (0.35f));
+            AppLookAndFeel::fillScrim (g);
             const auto box = getBox().toFloat();
             g.setColour (findColour (ThemeColourIds::panel));
             g.fillRoundedRectangle (box, 10.0f);

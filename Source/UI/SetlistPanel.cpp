@@ -12,7 +12,7 @@ namespace
 void SetlistPanel::PastHeading::paint (juce::Graphics& g)
 {
     const auto text = "過去のセトリ"_jp;
-    const auto font = AppLookAndFeel::scaled (juce::FontOptions (13.0f, juce::Font::bold));
+    const auto font = AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold));
     const auto textWidth = juce::GlyphArrangement::getStringWidthInt (juce::Font (font), text) + 24;
     auto area = getLocalBounds().reduced (28, 0);
     const auto centre = area.getCentreX();
@@ -171,7 +171,7 @@ void SetlistPanel::paint (juce::Graphics& g)
         return;
 
     g.setColour (findColour (ThemeColourIds::textMuted));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
     g.drawFittedText ("セットリストがありません。\n右下の「＋」から作成してください。"_jp,
                       getLocalBounds().withHeight (160), juce::Justification::centred, 2);
 }

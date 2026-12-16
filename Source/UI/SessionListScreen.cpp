@@ -648,10 +648,10 @@ void SessionListScreen::paintListBoxItem (int row, juce::Graphics& g, int width,
     const auto muted = textColour.withAlpha (0.6f);
 
     g.setColour (textColour);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (17.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle)));
     g.drawText (entry.title.isEmpty() ? "(無題)"_jp : entry.title, columns.title, juce::Justification::centredLeft);
 
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (14.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.setColour (entry.artist.isEmpty() ? muted : textColour);
     g.drawText (entry.artist.isEmpty() ? "—"_jp : entry.artist, columns.artist, juce::Justification::centredLeft);
 
@@ -673,7 +673,7 @@ void SessionListScreen::paintListBoxItem (int row, juce::Graphics& g, int width,
                listBox.findColour (ThemeColourIds::accent), textColour.withAlpha (0.35f));
 
     g.setColour (textColour.withAlpha (0.5f));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawText (SessionSort::lastPracticed (entry).formatted ("%Y/%m/%d"), columns.lastPracticed, juce::Justification::centredRight);
 }
 
@@ -783,7 +783,7 @@ void SessionListScreen::editDetails (int row)
     if (auto* bpm = detailsWindow->getTextEditor ("bpm"))
         bpm->setInputRestrictions (3, "0123456789");
     if (auto* tuning = detailsWindow->getTextEditor ("tuning"))
-        tuning->setTextToShowWhenEmpty ("例: E Standard、Drop D、D A D G A D"_jp, juce::Colours::grey);
+        tuning->setTextToShowWhenEmpty ("例: E Standard、Drop D、D A D G A D"_jp, findColour (ThemeColourIds::textMuted));
 
     detailsWindow->addButton ("保存"_jp, 1, juce::KeyPress (juce::KeyPress::returnKey));
     detailsWindow->addButton ("キャンセル"_jp, 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -914,7 +914,7 @@ void SessionListScreen::paint (juce::Graphics& g)
     // 列の見出し (行と同じ位置に)。並び替えられる列は「↓↑」、今の並びの列は向き (↓ 新しい・大きい順、↑ 古い・A から) を色で
     const auto columns = layoutColumns (listBox.getVisibleRowWidth(), headerArea.getHeight());
     const auto origin = headerArea.getPosition();
-    const auto font = AppLookAndFeel::scaled (juce::FontOptions (12.5f, juce::Font::bold));
+    const auto font = AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold));
     const auto muted = findColour (ThemeColourIds::textMuted);
     const auto text = findColour (juce::Label::textColourId);
     g.setFont (font);
@@ -1014,7 +1014,7 @@ void SessionListScreen::paintOverChildren (juce::Graphics& g)
         return;
 
     g.setColour (listBox.findColour (juce::ListBox::textColourId).withAlpha (0.6f));
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
     g.drawFittedText (allEntries.empty()
                           ? "セッションがありません。\n右下の「＋」から作成してください。"_jp
                           : "このフォルダにはセッションがありません。\n「すべて」を選び、セッションの右クリック「フォルダに移動」で入れられます。"_jp,

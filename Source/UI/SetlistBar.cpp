@@ -65,10 +65,10 @@ void SetlistBar::paint (juce::Graphics& g)
     auto area = textArea;
     auto left = area.removeFromLeft (juce::jmin (260, area.getWidth() / 3));
     g.setColour (muted);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (12.5f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold)));
     g.drawText ("セットリスト"_jp, left.removeFromTop (headingRowHeight).withTrimmedTop (4), juce::Justification::bottomLeft, true);
     g.setColour (text);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (16.0f, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));
     g.drawText (info.setlistName + "   " + juce::String (info.position) + " / " + juce::String (info.count),
                 left, juce::Justification::centredLeft, true);
 
@@ -76,7 +76,7 @@ void SetlistBar::paint (juce::Graphics& g)
     // (作者の指示: 演奏中に離れた位置からでも読めるように、曲名を大きくした)
     area.removeFromLeft (16);
     auto upper = area.removeFromTop (headingRowHeight).withTrimmedTop (4);
-    const auto headingFont = juce::Font (AppLookAndFeel::scaled (juce::FontOptions (12.5f, juce::Font::bold)));
+    const auto headingFont = juce::Font (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold)));
     const auto heading = info.nextTitle.isNotEmpty() ? "次の曲"_jp : "最後の曲です"_jp;
     g.setColour (muted);
     g.setFont (headingFont);
@@ -89,14 +89,14 @@ void SetlistBar::paint (juce::Graphics& g)
         glyphs.addLineOfText (headingFont, heading, 0.0f, 0.0f);
         auto messageArea = upper.withTrimmedLeft ((int) std::ceil (glyphs.getBoundingBox (0, -1, true).getWidth()) + 16);
         g.setColour (accent);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (13.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         g.drawText (message, messageArea, juce::Justification::bottomLeft, true);
     }
 
     if (info.nextTitle.isNotEmpty())
     {
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (26.0f, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::heading, juce::Font::bold)));
         g.drawText (info.nextTitle, area, juce::Justification::centredLeft, true);
     }
 

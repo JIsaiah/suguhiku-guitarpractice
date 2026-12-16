@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../TimingLog.h"
 
 // たたむ・広げるアニメーション (作者の指示: セットリストのカード、練習画面の音源のカードを上へたたむ)。
 // 開き具合 (0 = たたんだ、1 = 開いた) を、画面の書き換えの合図 (VBlank) ごとに、押してからの経過時間で決める
@@ -53,6 +54,26 @@ private:
         value = from + (to - from) * eased;
 
         const bool done = t >= 1.0;
+
+       #if JUCE_DEBUG
+        // 開発用: 動き1回ごとのコマ数と間隔を timing.log へ
+        if (stats.lastMs > 0.0)
+        {
+            stats.frames++;
+            stats.intervalSum += frameMs - stats.lastMs;
+            stats.intervalMax = juce::jmax (stats.intervalMax, frameMs - stats.lastMs);
+        }
+        stats.lastMs = frameMs;
+        if (done)
+        {
+            if (stats.frames > 0)
+                TimingLog::note ("たたむ動き: コマ数 " + juce::String (stats.frames)
+                                 + " / 間隔の平均 " + juce::String (stats.intervalSum / stats.frames, 1) + " ms"
+                                 + " / 間隔の最大 " + juce::String (stats.intervalMax, 1) + " ms");
+            stats = {};
+        }
+       #endif
+
         if (done)
         {
             value = to;
@@ -78,4 +99,7 @@ private:
     bool finished = false;
     std::unique_ptr<juce::VBlankAttachment> vblank;
     std::shared_ptr<bool> aliveFlag = std::make_shared<bool> (true);
+   #if JUCE_DEBUG
+    struct { int frames = 0; double lastMs = 0.0, intervalSum = 0.0, intervalMax = 0.0; } stats;
+   #endif
 };

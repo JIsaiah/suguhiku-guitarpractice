@@ -43,7 +43,7 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
     if (dynamic_cast<SessionScreen*> (currentScreen.get()) == nullptr)
     {
         g.setColour (getLookAndFeel().findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (11.0f)));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption)));
         g.drawText ("v" + juce::String (JUCE_APPLICATION_VERSION_STRING),
                     getLocalBounds().removeFromBottom (20).removeFromLeft (120).withTrimmedLeft (8),
                     juce::Justification::centredLeft, false);

@@ -36,13 +36,13 @@ SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDevice
     feedbackButton.onClick = [] { juce::URL (feedbackFormUrl).launchInDefaultBrowser(); };
     addAndMakeVisible (feedbackButton);
     feedbackNote.setText ("(外部のブラウザで開きます)"_jp, juce::dontSendNotification);
-    feedbackNote.setFont (juce::FontOptions (13.0f));
+    feedbackNote.setFont (juce::FontOptions (DesignTokens::FontSize::label));
     feedbackNote.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (feedbackNote);
 
     for (auto* heading : { &generalHeading, &deathMetalHeading, &advancedHeading })
     {
-        heading->setFont (juce::FontOptions (20.0f, juce::Font::bold));
+        heading->setFont (juce::FontOptions (DesignTokens::FontSize::title, juce::Font::bold));
         addAndMakeVisible (heading);
     }
     generalHeading.setText ("一般"_jp, juce::dontSendNotification);
@@ -53,9 +53,9 @@ SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDevice
     colourHeading.setText ("色 (アクセント)"_jp, juce::dontSendNotification);
     colourNote.setText ("「#RRGGBB」の形で入力し、Enter で反映します。背景と文字の色は、読みやすさを保つため変えられません。"_jp,
                         juce::dontSendNotification);
-    colourNote.setFont (juce::FontOptions (13.0f));
+    colourNote.setFont (juce::FontOptions (DesignTokens::FontSize::label));
     colourNote.setMinimumHorizontalScale (1.0f);
-    colourError.setFont (juce::FontOptions (13.0f));
+    colourError.setFont (juce::FontOptions (DesignTokens::FontSize::label));
     audioHeading.setText ("オーディオの入出力"_jp, juce::dontSendNotification);
     for (auto* label : { &wheelHeading, &colourHeading, &colourNote, &colourError, &audioHeading })
         addAndMakeVisible (label);
@@ -137,7 +137,7 @@ SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDevice
     debugLogButton.onClick = [this] { if (onOpenDebugLog != nullptr) onOpenDebugLog(); };
     addAndMakeVisible (debugLogButton);
 
-    // 画面の描き方: アニメーションがガタつく画面 (144Hz のモニターなど) では、オフ (CPU) のほうがなめらかなことがある
+    // 画面の描き方: CPU で描くと 1 コマに 70〜180 ms かかり、どのアニメーションもカクつく (2026-12-16 の測定)。
     // ふだんは GPU で描く (なめらか)。表示がおかしいとき (古いドライバーなど) の逃げ道として、CPU で描くこともできる (作者の指示)
     gpuToggle.setButtonText ("画面を CPU で描く (表示がおかしいときだけ。ふだんはオフの GPU のほうがなめらか)"_jp);
     gpuToggle.setToggleState (! settings.getGpuRendering(), juce::dontSendNotification);
@@ -307,9 +307,9 @@ void SettingsPanel::updateFromSettings()
 
     // フィードバックのボタンはアクセントで塗る (テーマ・アクセントの色を変えたら塗り直す)
     feedbackButton.setColour (juce::TextButton::buttonColourId, findColour (ThemeColourIds::accent));
-    // 文字は白 (作者の指示。アクセントの色に関係なく白にする)
-    feedbackButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    feedbackButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    // 文字は、明るいアクセントなら黒、暗いアクセントなら白 (作者の指示)
+    feedbackButton.setColour (juce::TextButton::textColourOffId, findColour (ThemeColourIds::onAccent));
+    feedbackButton.setColour (juce::TextButton::textColourOnId, findColour (ThemeColourIds::onAccent));
 }
 
 void SettingsPanel::storeWheelSteps()

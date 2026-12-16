@@ -39,6 +39,15 @@ struct Palette
         return (juce::jmax (la, lb) + 0.05f) / (juce::jmin (la, lb) + 0.05f);
     }
 
+    // 塗りの上に載せる文字の色: 明るい塗りなら黒、暗い塗りなら白 (作者の指示 2026-12-16)。
+    // 「どちらのほうがコントラスト比が高いか」で決めるので、色の輪で選んだどんな色でも読める
+    static juce::Colour readableOn (juce::Colour fill)
+    {
+        const auto white = juce::Colours::white;
+        const auto black = juce::Colour (0xff121315);   // 真っ黒より少しやわらかい黒 (ダークのテーマの背景と同じ)
+        return contrast (fill, white) >= contrast (fill, black) ? white : black;
+    }
+
     // accentOverride / goodOverride: 設定画面で HEX で指定した色 (無ければトークンの色)
     static Palette fromTokens (const DesignTokens::Theme& t,
                                std::optional<juce::Colour> accentOverride = std::nullopt,
@@ -66,10 +75,10 @@ struct Palette
             p.accent = p.buttonDown = p.sliderThumb = a;
             p.listSelection = a.withAlpha (0.22f);
             p.timelineProgress = a.withAlpha (0.7f);
-
-            // アクセントの塗りの上の文字は、背景色と文字色のうち、読みやすいほうにする
-            p.onAccent = contrast (a, t.background) >= contrast (a, t.text) ? t.background : t.text;
         }
+
+        // アクセントの塗りの上の文字 (選んでいるボタン・タブ・丸いメニューなど)
+        p.onAccent = readableOn (p.accent);
 
         if (goodOverride.has_value())
             p.good = goodOverride->withAlpha (1.0f);

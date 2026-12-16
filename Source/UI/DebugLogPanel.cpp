@@ -1,4 +1,5 @@
 #include "DebugLogPanel.h"
+#include "DesignTokens.h"
 #include "../AppLog.h"
 #include "../Text.h"
 
@@ -30,7 +31,7 @@ namespace
 DebugLogPanel::DebugLogPanel()
 {
     heading.setText ("動作ログとクラッシュの記録"_jp, juce::dontSendNotification);
-    heading.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    heading.setFont (juce::FontOptions (DesignTokens::FontSize::title, juce::Font::bold));
     summary.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (heading);
     addAndMakeVisible (summary);
@@ -42,7 +43,7 @@ DebugLogPanel::DebugLogPanel()
     // 等幅で、日本語も入っているフォント (ない環境では標準の等幅フォント)
     const auto mono = juce::Font::findAllTypefaceNames().contains ("MS Gothic") ? juce::String ("MS Gothic")
                                                                                   : juce::Font::getDefaultMonospacedFontName();
-    text.setFont (juce::FontOptions (mono, 14.0f, juce::Font::plain));
+    text.setFont (juce::FontOptions (mono, DesignTokens::FontSize::label, juce::Font::plain));
     addAndMakeVisible (text);
 
     reloadButton.setButtonText ("読み直す"_jp);

@@ -53,7 +53,7 @@ class PluginToneCard::MainView final : public juce::Component,
 public:
     MainView()
     {
-        title.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        title.setFont (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold));
         windowButton.setButtonText ("別ウィンドウで開く"_jp);
         closeButton.setButtonText ("閉じる"_jp);
         windowButton.onClick = [this] { if (onToWindow != nullptr) onToWindow(); };
@@ -195,10 +195,10 @@ private:
 PluginToneCard::PluginToneCard (AudioEngine& e)
     : engine (e)
 {
-    titleLabel.setFont (juce::FontOptions (15.0f));
+    titleLabel.setFont (juce::FontOptions (DesignTokens::FontSize::body));
     messageLabel.setJustificationType (juce::Justification::topLeft);
     messageLabel.setMinimumHorizontalScale (1.0f);
-    messageLabel.setFont (juce::FontOptions (12.0f));
+    messageLabel.setFont (juce::FontOptions (DesignTokens::FontSize::caption));
 
     downloadButton.setButtonText ("TONE3000 (無料) のページを開く"_jp);
     downloadButton.setTooltip (juce::String (PluginLocator::tone3000DownloadUrl));
@@ -229,7 +229,7 @@ PluginToneCard::PluginToneCard (AudioEngine& e)
 
     // 3つ並ぶボタンは幅が狭いので、文字を小さめにする (作者のレイアウト)
     for (auto* b : { &chooseButton, &openMainButton, &openWindowButton })
-        b->getProperties().set ("fontHeight", 12.5f);
+        b->getProperties().set ("fontHeight", DesignTokens::FontSize::caption);
 
     for (auto* c : std::initializer_list<juce::Component*> { &titleLabel, &messageLabel, &downloadButton, &chooseButton,
                                                             &rescanButton, &openMainButton, &openWindowButton })

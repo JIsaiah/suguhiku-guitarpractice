@@ -97,6 +97,19 @@ juce::MemoryBlock PluginTone::getState() const
     return state;
 }
 
+juce::String PluginTone::getParameterFingerprint() const
+{
+    juce::String text;
+    for (auto* parameter : instance->getParameters())
+    {
+        // メーター (音で動く表示用の値) は比べない
+        if (((int) parameter->getCategory() >> 16) == 2)
+            continue;
+        text << juce::String (parameter->getValue(), 4) << ';';
+    }
+    return text;
+}
+
 juce::String PluginTone::getName() const
 {
     return instance->getName();

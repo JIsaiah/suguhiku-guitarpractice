@@ -70,18 +70,29 @@
   let warming = false, warmStart = 0;   // 先読み: 音を消して一瞬だけ再生している
   let loop = { a: 0, b: 0, on: false };
   let volume = 100;
+  let holdAfterSeek = false;   // 終わった動画で位置を移した: YouTube が勝手に再生を始めるので、始まったら止める
+
+  // 再生が終わった動画 (状態 0) で seekTo すると、YouTube は再生を始めてしまう。止めたままにする
+  function seek(seconds) {
+    const ended = player.getPlayerState() === 0;
+    player.seekTo(seconds, true);
+    if (ended) {
+      holdAfterSeek = true;
+      player.pauseVideo();
+    }
+  }
 
   // ---- アプリからの命令 (C++ の evaluateJavascript で呼ばれる) ----
   window.playerCommand = function (cmd) {
     switch (cmd.type) {
       case "load":   load(cmd.videoId, cmd.start || 0); break;
       case "unload": pending = null; warming = false; if (playerReady) player.stopVideo(); showMessage(""); break;
-      case "play":   if (playerReady) { endWarmUp(true); player.playVideo(); } break;
+      case "play":   if (playerReady) { holdAfterSeek = false; endWarmUp(true); player.playVideo(); } break;
       case "warmUp": warmUp(); break;
       case "pause":  if (playerReady) player.pauseVideo(); break;
       case "cursor": document.documentElement.classList.toggle("noCursor", !!cmd.hidden); break;
       case "countdown": showCountdown(cmd.number, cmd.caption); break;
-      case "seek":   if (playerReady) player.seekTo(Math.max(0, cmd.seconds), true); break;
+      case "seek":   if (playerReady) seek(Math.max(0, cmd.seconds)); break;
       case "rate":   if (playerReady) player.setPlaybackRate(cmd.rate); break;
       case "volume": volume = cmd.volume; if (playerReady && !warming) { player.unMute(); player.setVolume(volume); } break;
       case "loop":   loop = { a: cmd.a, b: cmd.b, on: cmd.on }; break;
@@ -130,6 +141,8 @@
         },
         onStateChange: function (e) {
           if (warming && e.data === 1) endWarmUp(false);   // 再生が始まった = 読み込めた。止めて頭に戻す
+          if (holdAfterSeek && e.data === 1) player.pauseVideo();
+          if (holdAfterSeek && e.data === 2) holdAfterSeek = false;
           send("state", status());
         },
         onPlaybackRateChange: function () { send("state", status()); },
@@ -141,7 +154,8 @@
   function status() {
     return {
       // -1 未開始, 0 終了, 1 再生中, 2 一時停止, 3 読み込み中, 5 頭出し済み。先読み中は「頭出し済み」と伝える (アプリが再生中と思わないように)
-      state: warming ? 5 : player.getPlayerState(),
+      // 終わった動画で位置を移したあと、止まるまでは「一時停止」と伝える (アプリが再生を始めたと思わないように)
+      state: warming ? 5 : holdAfterSeek ? 2 : player.getPlayerState(),
       time: player.getCurrentTime(),
       duration: player.getDuration(),
       rate: player.getPlaybackRate()

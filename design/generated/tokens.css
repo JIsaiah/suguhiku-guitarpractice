@@ -4,10 +4,13 @@
   --font-ui: "Yu Gothic UI", "Segoe UI", sans-serif;
   --font-numeric: "Segoe UI", "Yu Gothic UI", sans-serif;
   --font-size-caption: 12px;
-  --font-size-body: 15px;
-  --font-size-title: 20px;
-  --font-size-heading: 28px;
+  --font-size-label: 14px;
+  --font-size-body: 16px;
+  --font-size-subtitle: 18px;
+  --font-size-title: 22px;
+  --font-size-heading: 26px;
   --font-size-display: 56px;
+  --font-size-tuner: 64px;
   --space-xs: 4px;
   --space-sm: 8px;
   --space-md: 12px;
