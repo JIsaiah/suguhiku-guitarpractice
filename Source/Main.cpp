@@ -3,6 +3,7 @@
 #include "AppLog.h"
 #include "Platform/CrashLog.h"
 #include "Platform/TitleBar.h"
+#include "Platform/Foreground.h"
 #include "AppSettings.h"
 #include "AppPaths.h"
 #include "DevAudioCheck.h"
@@ -177,6 +178,10 @@ private:
             setResizeLimits (1280, 720, 10000, 10000);   // いちばん小さくて 1280x720 (作者の指示)
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
+            // 起動したら前に出して、キー入力を受け取る (起動してすぐ Enter で一番上の曲を開けるように)。
+            // ほかのアプリから起動すると toFront だけでは前に出ないので、Foreground で出す
+            toFront (true);
+            Foreground::bringToFront (getWindowHandle());
             RenderingMode::apply (settings.getGpuRendering());   // 画面の描き方 (GPU か CPU か。設定)
 
             applyThemeToTitleBar();

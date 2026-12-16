@@ -98,6 +98,7 @@ target_sources(GuitarPractice PRIVATE
     Source/UI/PluginToneCard.cpp
     Source/Platform/WindowOwner.cpp
     Source/Platform/TitleBar.cpp
+    Source/Platform/Foreground.cpp
     Source/Platform/CrashLog.cpp
     Source/Platform/MouseState.cpp
     Source/UI/RadialMenu.cpp

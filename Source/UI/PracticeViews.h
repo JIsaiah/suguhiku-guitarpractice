@@ -800,16 +800,37 @@ public:
     }
 };
 
-// 練習画面を開いてから、タブ譜と音源の準備ができるまで、画面全体を覆う「読み込み中…」(作者の指示)。
-// 回る弧を描く。動かすのは練習画面のタイマー (repaint を呼ぶ)
+// 「読み込み中…」のポップアップ (作者の指示: 別の画面ではなく、押したらすぐ出るポップアップに)。
+// 後ろを暗くする幕の真ん中に、回る弧と文字のカードを出す。幕は画面全体を覆い、読み込み中のクリック・キーを受け取らない。
+// 一覧で曲を押した直後 (MainComponent) と、練習画面の準備ができるまで (SessionScreen) の両方で使う。
+// 回る弧を動かすのは、使う側 (repaint を呼ぶ)
 class LoadingOverlay final : public juce::Component
 {
 public:
+    LoadingOverlay() { setWantsKeyboardFocus (true); }
+
+    // 次に描き終えたときに一度だけ呼ぶ (MainComponent: ポップアップが画面に出てから、重い読み込みを始めるため)
+    std::function<void()> onPainted;
+
+    // 後ろに描く画像 (一覧の写し)。練習画面は、準備ができるまで、一覧の上にポップアップが出ているように見せる
+    // (作者の指示: ポップアップと練習画面を一緒に見せず、準備ができてから練習画面に切り替える)
+    juce::Image background;
+
+    bool keyPressed (const juce::KeyPress&) override { return true; }   // 読み込み中の Enter で、もう一度開かないように
+
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+        if (background.isValid())
+            g.drawImage (background, getLocalBounds().toFloat());
+        AppLookAndFeel::fillScrim (g);
 
-        const auto centre = getLocalBounds().getCentre().toFloat().translated (0.0f, -20.0f);
+        const auto card = getLocalBounds().withSizeKeepingCentre (150, 150).toFloat();   // 正方形 (作者の指示)
+        g.setColour (findColour (ThemeColourIds::panel));
+        g.fillRoundedRectangle (card, 10.0f);
+        g.setColour (findColour (ThemeColourIds::border));
+        g.drawRoundedRectangle (card.reduced (0.5f), 10.0f, 1.0f);
+
+        const auto centre = card.getCentre().translated (0.0f, -14.0f);
         const auto radius = 22.0f;
         const auto angle = (float) std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0 * juce::MathConstants<double>::twoPi,
                                               juce::MathConstants<double>::twoPi);
@@ -826,8 +847,15 @@ public:
 
         g.setColour (findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
-        g.drawText ("読み込み中…"_jp, getLocalBounds().withSizeKeepingCentre (getWidth(), 24).translated (0, 30),
+        g.drawText ("読み込み中…"_jp, card.toNearestInt().withSizeKeepingCentre ((int) card.getWidth(), 24).translated (0, 34),
                     juce::Justification::centred);
+
+        if (onPainted != nullptr)
+        {
+            auto callback = std::move (onPainted);
+            onPainted = nullptr;
+            callback();
+        }
     }
 };
 

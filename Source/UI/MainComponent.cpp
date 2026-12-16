@@ -8,6 +8,7 @@
 #include "SessionScreen.h"
 #include "SessionSetupScreen.h"
 #include "SettingsPanel.h"
+#include "PracticeViews.h"
 #include "DebugLogPanel.h"
 #include "../Theme/Dev/MetalLogoTuner.h"
 #include "../TimingLog.h"
@@ -23,6 +24,7 @@ MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& s
     {
         if (listShownAtMs > 0.0)
             TimingLog::mark ("2. 一覧の表示 → WebView (YouTube) の準備完了"_jp, listShownAtMs);
+        refocusListAfterStartup();
     };
 
     // アプリの中に重ねた画面 (確認・入力・設定) を開いた・閉じたら、練習画面のタブ譜・動画・プラグインの画面を隠す・出す
@@ -39,8 +41,9 @@ MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& s
 
 void MainComponent::paintOverChildren (juce::Graphics& g)
 {
-    // 練習画面以外 (一覧・新規作成・その上の設定など) は、左下に今のアプリのバージョンを小さく出す (作者の指示)
-    if (dynamic_cast<SessionScreen*> (currentScreen.get()) == nullptr)
+    // 練習画面以外 (一覧・新規作成・その上の設定など) は、左下に今のアプリのバージョンを小さく出す (作者の指示)。
+    // 「読み込み中…」を出している間は出さない (幕の上に浮いて見えるため)
+    if (dynamic_cast<SessionScreen*> (currentScreen.get()) == nullptr && loadingPopup == nullptr)
     {
         g.setColour (getLookAndFeel().findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption)));
@@ -66,8 +69,17 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
             {
                 safe->youtubePlayer.prepare();
                 safe->scoreViewer.prepare();
+                safe->refocusListAfterStartup();
             }
         });
+
+        // WebView は少し後で (別のプロセスとして) でき上がり、そのときにキー入力を取ることがあるので、少し待ってからも戻す
+        for (const auto delayMs : { 500, 1500 })
+            juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer (this)]
+            {
+                if (safe != nullptr)
+                    safe->refocusListAfterStartup();
+            });
     }
 }
 
@@ -77,13 +89,30 @@ MainComponent::~MainComponent()
     // 後片付けをする。メンバーは宣言と逆の順に消えるので、何もしないとプレイヤーが先に消え、
     // アプリを閉じるときに落ちる (クラッシュダンプで確認)
     AppOverlay::onOpenCountChanged = nullptr;
+    loadingPopup = nullptr;
     currentScreen.reset();
+}
+
+void MainComponent::refocusListAfterStartup()
+{
+    // 一覧を出していて、このアプリが前にあるときだけ (ほかのアプリを使っているときに、キー入力を奪わない)。
+    // 重ねた画面 (設定など) を開いているときは、そちらの入力欄などを使っているので触らない
+    if (dynamic_cast<SessionListScreen*> (currentScreen.get()) == nullptr || loadingPopup != nullptr
+        || AppOverlay::getNumOpen() > 0 || ! juce::Process::isForegroundProcess())
+        return;
+
+    if (auto* focused = juce::Component::getCurrentlyFocusedComponent(); focused != nullptr && focused != currentScreen.get())
+        return;   // 一覧の中の部品 (入力欄など) や、ほかの部品を使っている
+
+    currentScreen->grabKeyboardFocus();   // WebView にキー入力を取られていれば、ウィンドウごと取り戻す
 }
 
 void MainComponent::resized()
 {
     if (currentScreen != nullptr)
         currentScreen->setBounds (getLocalBounds());
+    if (loadingPopup != nullptr)
+        loadingPopup->setBounds (getLocalBounds());
 }
 
 //==============================================================================
@@ -127,11 +156,12 @@ void MainComponent::showList()
 void MainComponent::openSessionLater (std::function<std::optional<Session> (MainComponent&)> load)
 {
     const auto clickedAt = TimingLog::now();
-    navigate ([load = std::move (load), clickedAt] (MainComponent& m)
+    navigateWithLoadingPopup ([load = std::move (load), clickedAt] (MainComponent& m)
     {
         auto session = load (m);
         if (! session.has_value())
         {
+            m.hideLoadingPopup();
             AppDialog::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon,
                                                     "開けませんでした"_jp,
                                                     "セッションファイルが壊れているか、見つかりません。"_jp);
@@ -169,6 +199,8 @@ void MainComponent::checkBeforeOpening (Session session, std::function<void (Ses
         proceed (std::move (session));
         return;
     }
+
+    hideLoadingPopup();   // 確かめるダイアログを出すので、読み込み中のポップアップは消す
 
     const auto title = session.title.isNotEmpty() ? session.title : "(無題)"_jp;
     auto options = juce::MessageBoxOptions()
@@ -208,7 +240,7 @@ void MainComponent::openSetlistEntryLater (const juce::String& setlistId, int en
 {
     // セットリストから開く: 速度・ループはエントリの専用設定、それ以外はセッションの設定 (setlist-mode.md 3.5、3.6)
     const auto clickedAt = TimingLog::now();
-    navigate ([setlistId, entryIndex, startDelaySeconds, clickedAt] (MainComponent& m)
+    navigateWithLoadingPopup ([setlistId, entryIndex, startDelaySeconds, clickedAt] (MainComponent& m)
     {
         const auto setlist = m.setlistStore.load (setlistId);
         if (setlist.has_value() && juce::isPositiveAndBelow (entryIndex, (int) setlist->entries.size()))
@@ -250,6 +282,7 @@ void MainComponent::openSetlistEntryLater (const juce::String& setlistId, int en
             }
         }
 
+        m.hideLoadingPopup();
         AppDialog::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon,
                                                 "開けませんでした"_jp,
                                                 "セットリストか、その曲のセッションが見つかりません。"_jp);
@@ -400,6 +433,11 @@ void MainComponent::showSession (Session session, SessionOpenContext context, Pl
     auto screen = std::make_unique<SessionScreen> (engine, store, theme, settings, youtubePlayer, scoreViewer, std::move (session),
                                                    context, std::move (resolver));
 
+    // 一覧から開いたときは、準備ができるまで、練習画面の代わりに一覧の写しと「読み込み中…」を出す
+    if (listSnapshot.isValid())
+        screen->setLoadingBackground (listSnapshot);
+    listSnapshot = {};
+
     if (context.isSetlist())
     {
         // エントリの専用設定 (速度・ループ) をセットリストのファイルに書く。
@@ -475,8 +513,58 @@ void MainComponent::navigate (std::function<void (MainComponent&)> action)
     });
 }
 
+void MainComponent::navigateWithLoadingPopup (std::function<void (MainComponent&)> action)
+{
+    if (dynamic_cast<SessionListScreen*> (currentScreen.get()) == nullptr || ! isShowing())
+    {
+        navigate (std::move (action));
+        return;
+    }
+
+    // 一覧の写しを取っておく (練習画面の準備ができるまで、練習画面の代わりに後ろに出す)。画面の倍率で取り、ぼやけないように
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    listSnapshot = currentScreen->createComponentSnapshot (currentScreen->getLocalBounds(), true,
+                                                           display != nullptr ? (float) display->scale : 1.0f);
+
+    if (loadingPopup == nullptr)
+    {
+        loadingPopup = std::make_unique<LoadingOverlay>();
+        addAndMakeVisible (*loadingPopup);
+    }
+    loadingPopup->setBounds (getLocalBounds());
+    loadingPopup->toFront (false);
+    loadingPopup->grabKeyboardFocus();   // 読み込み中の Enter・矢印を受け取って捨てる (もう一度開かないように)
+    loadingPopup->repaint();
+
+    // 描き終えたら (次のメッセージで) 始める。描かれないとき (最小化しているなど) のため、少し待っても始める。どちらか一度だけ
+    auto started = std::make_shared<bool> (false);
+    auto start = [safe = juce::Component::SafePointer (this), action = std::move (action), started]
+    {
+        if (std::exchange (*started, true) || safe == nullptr)
+            return;
+        action (*safe);
+    };
+    loadingPopup->onPainted = [start] { juce::MessageManager::callAsync (start); };
+    juce::Timer::callAfterDelay (300, start);
+}
+
+void MainComponent::hideLoadingPopup()
+{
+    listSnapshot = {};
+    if (loadingPopup == nullptr)
+        return;
+
+    loadingPopup = nullptr;
+    if (currentScreen != nullptr && currentScreen->isShowing())
+        currentScreen->grabKeyboardFocus();
+}
+
 void MainComponent::setScreen (std::unique_ptr<juce::Component> screen)
 {
+    // 次の画面が出るので、一覧で出した「読み込み中…」は消す (練習画面は、一覧の写しの上に同じポップアップを自分で出す)
+    loadingPopup = nullptr;
+    listSnapshot = {};
+
     currentScreen = std::move (screen);   // 古い画面は、ここで消える
 
     // ギターの音は、練習画面だけで出す (作者の指示)。古い画面が消えたあとに決める

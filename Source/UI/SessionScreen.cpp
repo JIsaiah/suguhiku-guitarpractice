@@ -45,7 +45,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     // 前に 100% より大きく保存したセッションは、ここで 100% にする (開いただけで「未保存」にならないよう、控えを取る前に)
     session.mixSource = juce::jlimit (0.0, 1.0, session.mixSource);
 
-    savedSnapshot = juce::JSON::toString (session.toVar());
+    markSaved();
     savedBpm = session.bpm;
     savedTempoOrigin = session.tempoOrigin;
 
@@ -1724,10 +1724,57 @@ void SessionScreen::updateScoreOnly (double nowMs)
     engine.setExternalClock (position, scoreClock.getRate(), scoreClock.isPlaying());
 }
 
+// プラグインの状態を空にしたセッションの JSON。状態は数 MB になることがあるので、比べる文字に入れない
+juce::String SessionScreen::snapshotWithoutPluginStates() const
+{
+    auto s = session;   // juce::String は中身を共有するので、コピーしても状態の文字は複製されない
+    s.pluginState = {};
+    for (auto& slot : s.toneSlots)
+        slot.pluginState = {};
+    return juce::JSON::toString (s.toVar());
+}
+
+void SessionScreen::markSaved()
+{
+    savedSnapshot = snapshotWithoutPluginStates();
+    savedPluginStates[0] = session.pluginState;
+    for (size_t i = 0; i < session.toneSlots.size(); ++i)
+        savedPluginStates[i + 1] = session.toneSlots[i].pluginState;
+    knownDifferentStates.fill ({});
+}
+
 bool SessionScreen::isDirty() const
 {
     // プラグインのつまみの変更は、セッションの値には表れないので別に見る (timerCallback で1秒ごとに確かめる)
-    return juce::JSON::toString (session.toVar()) != savedSnapshot || pluginStateChanged || ! scoreEdits.empty();
+    if (pluginStateChanged || ! scoreEdits.empty() || snapshotWithoutPluginStates() != savedSnapshot)
+        return true;
+
+    // プラグインの状態: まず「同じ文字の入れ物か」を見る (一瞬で済む)。入れ物が違うときだけ中身を比べ、
+    // 同じ中身なら控えを今の入れ物に差し替えて、次からは一瞬で済むようにする
+    // 違うと分かった入れ物も覚えておく (違う状態どうしは、先頭のほうが同じで、比べるのに時間がかかることがあるため)
+    const auto stateChanged = [this] (const juce::String& now, size_t index)
+    {
+        auto& saved = savedPluginStates[index];
+        const auto* address = now.getCharPointer().getAddress();
+        if (address == saved.getCharPointer().getAddress())
+            return false;
+        if (address == knownDifferentStates[index].getCharPointer().getAddress())
+            return true;
+        if (now != saved)
+        {
+            knownDifferentStates[index] = now;
+            return true;
+        }
+        saved = now;
+        return false;
+    };
+
+    if (stateChanged (session.pluginState, 0))
+        return true;
+    for (size_t i = 0; i < session.toneSlots.size(); ++i)
+        if (stateChanged (session.toneSlots[i].pluginState, i + 1))
+            return true;
+    return false;
 }
 
 Session SessionScreen::sessionForDisk() const
@@ -1798,7 +1845,7 @@ bool SessionScreen::save()
         return false;
     }
 
-    savedSnapshot = juce::JSON::toString (session.toVar());
+    markSaved();
     savedBpm = session.bpm;
     savedTempoOrigin = session.tempoOrigin;
     bpmSlider.setDoubleClickReturnValue (true, savedBpm);
@@ -1817,7 +1864,7 @@ void SessionScreen::recordLength (double seconds)
     session.lengthSeconds = seconds;
 
     if (! wasDirty && session.id.isNotEmpty() && writeToDisk())
-        savedSnapshot = juce::JSON::toString (session.toVar());
+        markSaved();
 }
 
 void SessionScreen::requestBackToList()
@@ -2703,7 +2750,7 @@ void SessionScreen::applyToneChanges (double position, bool playing)
     currentPartPreset() = preset;
     updatePresetButtons();
     if (! wasDirty)
-        savedSnapshot = juce::JSON::toString (session.toVar());
+        markSaved();
     setStatus ("音色をプリセット "_jp + juce::String (preset) + " に切り替えました ("_jp + formatTime (position) + ")"_jp);
 }
 
@@ -2956,7 +3003,7 @@ void SessionScreen::setUpParts()
 
     // 自動で決めただけなら「未保存」にしない (次に保存したときに一緒に保存される)
     if (! wasDirty)
-        savedSnapshot = juce::JSON::toString (session.toVar());
+        markSaved();
 
     updatePartButtons();
 
@@ -3031,7 +3078,7 @@ void SessionScreen::chooseParts (bool required)
                 // 開いたときに聞いたのなら、選んだ結果をそのまま保存する (保存しないと、次に開いたときにまた聞くため)。
                 // ほかに未保存の変更があるときは、いつもの保存に任せる
                 if (required && safe->partsChoiceWasClean && safe->writeToDisk())
-                    safe->savedSnapshot = juce::JSON::toString (safe->session.toVar());
+                    safe->markSaved();
             }
 
             safe->partsWindow = nullptr;
@@ -3100,7 +3147,7 @@ void SessionScreen::switchPart (bool backing, bool fromUser)
     // 最後に選んだトラックを覚える (作者の指示: 次に開いたとき、そのトラックから始める)。
     // ほかに未保存の変更が無ければ、そのまま保存する (変更として「保存 *」にはしない)。あれば次の保存で一緒に保存される
     if (fromUser && ! wasDirty && writeToDisk())
-        savedSnapshot = juce::JSON::toString (session.toVar());
+        markSaved();
 
     updatePartButtons();
     updatePresetButtons();

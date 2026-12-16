@@ -34,6 +34,8 @@ class SessionScreen final : public juce::Component,
 public:
     // アプリの中に重ねた画面 (AppOverlay) を開いた・閉じたとき: タブ譜・動画・プラグインの画面 (別の窓) を隠す・出す
     void refreshNativeViews() { placeWebViews(); }
+    // 準備ができるまでの「読み込み中…」の後ろに、この画像 (一覧の写し) を出す。練習画面は準備ができてから見える
+    void setLoadingBackground (const juce::Image& image) { loadingOverlay.background = image; loadingOverlay.repaint(); }
     // session: 画面で使う値 (Setlist で開くときは、resolver.makeWorkingCopy() で速度・ループを専用設定にしたもの)
     SessionScreen (AudioEngine& engine, SessionStore& store, ThemeManager& theme, AppSettings& settings,
                    YouTubePlayer& youtube, ScoreViewer& scoreViewer, Session session,
@@ -105,6 +107,8 @@ private:
 
     //==== 保存・画面 ====
     bool isDirty() const;
+    void markSaved();   // 今のセッションを「保存済み」の控えにする (未保存の印を消す)
+    juce::String snapshotWithoutPluginStates() const;
     bool save();
     bool writeToDisk();   // セッションと、Setlist ならエントリの専用設定に分けて保存する
     void recordLength (double seconds);   // 音源の長さが分かったときに記録する (セットリストの合計時間用)
@@ -294,7 +298,13 @@ private:
     SetlistBar setlistBar;
     juce::Rectangle<int> bottomBarArea;
     juce::Rectangle<int> timelinePanel;   // 再生バーの面 (作者のレイアウト: タブ譜の下の帯)
+    // 保存したときの控え。プラグインの状態 (TONE3000 は数 MB) は JSON に入れず、別に持つ。
+    // 1秒に30回比べるので、大きい文字を毎回作らないため (作者の報告: TONE3000 で応答しなくなった)
     juce::String savedSnapshot;
+    // [0] = 今の音色、[1..] = プリセット 1・2・3。mutable: isDirty() の中で、同じ中身なら控えを差し替えて次から速く比べる
+    mutable std::array<juce::String, 1 + Session::numToneSlots> savedPluginStates;
+    // 控えと違うと分かった文字。場所だけでなく文字ごと持つ (持っている間は、その場所が別の文字に使い回されない)
+    mutable std::array<juce::String, 1 + Session::numToneSlots> knownDifferentStates;
 
     TapTempo tapTempo;
     bool sourceReady = false;

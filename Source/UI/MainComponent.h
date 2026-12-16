@@ -14,6 +14,8 @@ class SessionScreen;
 #include "../Web/YouTubePlayer.h"
 #include "../Web/ScoreViewer.h"
 
+class LoadingOverlay;   // PracticeViews.h
+
 // 画面の切り替えを担当する
 //   セッション一覧 ─(新規)→ セッション作成 ─(練習を始める)→ セッション画面
 //        ↑   └────────(開く)──────────────────────────────┘    │
@@ -44,6 +46,17 @@ private:
 
     // 画面のボタン処理の途中でその画面を破棄しないよう、切り替えは次のメッセージで行う
     void navigate (std::function<void (MainComponent&)> action);
+
+    // 一覧で曲を押したとき: すぐに「読み込み中…」のポップアップを出し、それが画面に出てから action (重い読み込み) を始める
+    // (作者の指示: 押したことが分かるように。読み込みの間はメッセージスレッドが止まるので、先に描いておかないと出ない)。
+    // 一覧のほかの画面 (練習画面からセットリストの次の曲へ) では、ふつうの navigate と同じ
+    void navigateWithLoadingPopup (std::function<void (MainComponent&)> action);
+    void hideLoadingPopup();
+
+    // 起動したあと、裏で作った WebView にキー入力を取られていたら、一覧に戻す (作者の指示: 起動してすぐ Enter で開けるように)
+    void refocusListAfterStartup();
+    std::unique_ptr<LoadingOverlay> loadingPopup;
+    juce::Image listSnapshot;   // 曲を押したときの一覧の写し。練習画面の「読み込み中…」の後ろに出す
     void setScreen (std::unique_ptr<juce::Component> screen);
 
     AudioEngine& engine;
