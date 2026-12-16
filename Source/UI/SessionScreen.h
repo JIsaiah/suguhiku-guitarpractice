@@ -107,6 +107,8 @@ private:
 
     //==== 保存・画面 ====
     bool isDirty() const;
+    void applyVideoBackground();   // YouTube の動画のまわりの色をテーマに合わせる
+    void recordPracticeIfLongEnough();   // 30 秒以上開いていたら「最後の練習日」を記録する (タイマーから)
     void markSaved();   // 今のセッションを「保存済み」の控えにする (未保存の印を消す)
     juce::String snapshotWithoutPluginStates() const;
     bool save();
@@ -301,6 +303,10 @@ private:
     // 保存したときの控え。プラグインの状態 (TONE3000 は数 MB) は JSON に入れず、別に持つ。
     // 1秒に30回比べるので、大きい文字を毎回作らないため (作者の報告: TONE3000 で応答しなくなった)
     juce::String savedSnapshot;
+    // 「最後の練習日」(作者の指示 2026-12-16): 開いてから 30 秒たったら記録する。セットリストで開いたときは記録しない
+    static constexpr double practiceRecordAfterMs = 30000.0;
+    const double openedAtMs = juce::Time::getMillisecondCounterHiRes();
+    bool practiceRecorded = false;
     // [0] = 今の音色、[1..] = プリセット 1・2・3。mutable: isDirty() の中で、同じ中身なら控えを差し替えて次から速く比べる
     mutable std::array<juce::String, 1 + Session::numToneSlots> savedPluginStates;
     // 控えと違うと分かった文字。場所だけでなく文字ごと持つ (持っている間は、その場所が別の文字に使い回されない)
@@ -327,11 +333,16 @@ private:
 
     // 左: タブ譜と再生位置
     juce::Label positionLabel;
-    juce::TextButton scoreChooseButton, scoreRemoveButton;
-    juce::TextButton swapButton;        // タブ譜と動画の入れ替え
+    juce::TextButton scoreRemoveButton;
+    // 右のパネルの音源のカードの見出しの隣 (作者の指示 2026-12-16)。
+    // 入れ替え (switch-arrows) はいつも、タブ譜を選ぶ (+) はカードがタブ譜を出しているとき (入れ替え中) だけ
+    IconButton swapButton { Icons::switchArrows };
+    IconButton scoreChooseButton { Icons::plus };
     juce::TextButton equalBarsButton;   // 小節を同じ幅で並べる
     ScoreView scoreView;
-    juce::TextButton emptyScoreButton, emptyFileButton, emptyUrlButton;   // 音源もタブ譜も無いときの、真ん中の選ぶボタン
+    juce::TextButton emptyFileButton, emptyUrlButton;   // 音源もタブ譜も無いときの、真ん中の選ぶボタン
+    // 「＋ タブ譜を選択」: 左の大きな枠がタブ譜で、タブ譜が無いときに真ん中に出す (音源も無いときは 3 つ並べる)
+    IconButton emptyScoreButton { Icons::plus };
     TimelineView timeline;
 
     // 境目と、右のパネル

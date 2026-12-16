@@ -19,6 +19,7 @@ namespace Icons
     inline constexpr const char* play         = "media-play-svgrepo-com.svg";
     inline constexpr const char* pause        = "media-pause-svgrepo-com.svg";
     inline constexpr const char* plus         = "plus-svgrepo-com.svg";
+    inline constexpr const char* switchArrows = "switch-arrows-svgrepo-com.svg";   // タブ譜と動画の入れ替え (練習画面の音源のカード)
     inline constexpr const char* settings     = "setting-2-svgrepo-com.svg";
     inline constexpr const char* tuner        = "diapason-tuner-svgrepo-com.svg";   // 音叉 (練習画面のチューナー)
     inline constexpr const char* save         = "save-01-svgrepo-com.svg";          // 保存 (練習画面)
@@ -43,15 +44,22 @@ namespace Icons
 class IconButton : public juce::TextButton
 {
 public:
-    IconButton() = default;
-    explicit IconButton (const char* iconFile) : icon (iconFile) {}
+    // 枠なしのアイコンは押せるように見えにくいので、マウスを乗せると手の形のカーソルにする (作者の指示 2026-12-16)。
+    // 枠のあるボタン (setFrameless (false)) は、ほかのボタンと同じ矢印のまま
+    IconButton() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    explicit IconButton (const char* iconFile) : icon (iconFile) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 
     void setIcon (const char* iconFile);               // nullptr: アイコンなし (文字だけ)
     void setIconAfterText (bool after) { iconAfterText = after; repaint(); }   // 「1小節 ▶▶」のように、アイコンを文字の右に
     void setIconScale (float scale) { iconScale = scale; repaint(); }          // ボタンの高さに対するアイコンの大きさ
     void setIconSize (float pixels) { iconPixels = pixels; repaint(); }       // アイコンの大きさを決める (ボタンの高さに関係なく。0 = 使わない)
     // 枠と背景を描かず、アイコンだけにする (標準)。false にすると、普通のボタンと同じ枠と背景を描く
-    void setFrameless (bool shouldBeFrameless) { frameless = shouldBeFrameless; repaint(); }
+    void setFrameless (bool shouldBeFrameless)
+    {
+        frameless = shouldBeFrameless;
+        setMouseCursor (frameless ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
     // 右上に小さな丸 (アクセントの色) を出す。練習画面の保存ボタンで「未保存の変更がある」ことを示す
     void setMarked (bool shouldBeMarked) { if (marked != shouldBeMarked) { marked = shouldBeMarked; repaint(); } }
 

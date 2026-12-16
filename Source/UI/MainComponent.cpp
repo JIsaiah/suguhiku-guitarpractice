@@ -171,9 +171,8 @@ void MainComponent::openSessionLater (std::function<std::optional<Session> (Main
         // 人から受け取ったセッションなら、危ないものを確かめてから開く (セキュリティ。SessionRisk.h)
         m.checkBeforeOpening (std::move (*session), [mp = &m, clickedAt] (Session s)
         {
-            // 開くと決めてから、最後に開いた日時を記録する (ファイル名が曲名の名前に変わることがあるので、新しい名前を使う)
-            s.id = mp->store.markOpened (s.id);
-            s.lastOpened = juce::Time::getCurrentTime();
+            // 最後に練習した日時は、ここでは記録しない。練習画面を 30 秒以上開いていたら、練習画面が記録する
+            // (作者の指示 2026-12-16: 1 秒開いただけで「最後の練習日」が変わらないように。SessionScreen::recordPracticeIfLongEnough)
             mp->showSession (std::move (s));
             mp->pendingPaintMark = PendingMark { "3. 開く → 練習画面の表示"_jp, clickedAt, false };
             mp->sessionOpenedAtMs = clickedAt;
@@ -406,8 +405,8 @@ void MainComponent::showSetup()
             if (const auto filter = m.settings.getSessionFolderFilter(); filter.startsWith ("folder:"))
                 session.folder = filter.fromFirstOccurrenceOf ("folder:", false, false);
 
-            // 作った時点で保存し、一覧に出るようにする (作ってそのまま練習画面を開くので、最後に開いた日時も今)
-            session.lastOpened = juce::Time::getCurrentTime();
+            // 作った時点で保存し、一覧に出るようにする。最後に練習した日時は、練習画面を 30 秒開いていたら記録する
+            // (まだ無いあいだ、一覧は保存した日時で並べるので、作ったセッションは上に出る)
             if (! m.store.save (session))
                 AppDialog::showMessageBoxAsync (juce::MessageBoxIconType::NoIcon,
                                                         "保存できませんでした"_jp,

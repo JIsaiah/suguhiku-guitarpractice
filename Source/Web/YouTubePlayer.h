@@ -47,6 +47,9 @@ public:
     // マウスのカーソルを隠す・出す (作者の指示: 大きな枠の上で 3 秒動かさないと消える)。変わったときだけ送る
     void setCursorHidden (bool hidden);
     void showCountdown (int number, const juce::String& caption = {});   // 動画の上に大きく出す。0 なら消す
+    // 動画のまわり (16:9 の枠の外) の色と、案内の文字 (読み込めないときなど) の色。
+    // 覚えておき、ページを読み込み直したときにも送る
+    void setBackground (juce::Colour colour, juce::Colour text);
     void warmUp();   // 音を消して一瞬だけ再生して止め、動画の読み込みを済ませる (再生を始めたときの待ちを無くす)
 
     //==== 状態 ====
@@ -69,6 +72,7 @@ public:
 
 private:
     bool cursorHidden = false;
+    std::optional<std::pair<juce::Colour, juce::Colour>> background;   // setBackground で決めた色 (まだなら、ページの CSS の色のまま)
     void handleEvent (const juce::var& event);
     void send (const juce::var& command);
 

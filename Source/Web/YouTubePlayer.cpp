@@ -140,6 +140,14 @@ void YouTubePlayer::showCountdown (int number, const juce::String& caption)
     send (makeCommand ("countdown", { { "number", number }, { "caption", caption } }));
 }
 
+void YouTubePlayer::setBackground (juce::Colour colour, juce::Colour text)
+{
+    background = std::make_pair (colour, text);
+    // ページがまだ読み込まれていなければ届かないが、読み込み終わり (pageReady) でもう一度送る
+    send (makeCommand ("background", { { "colour", "#" + colour.toDisplayString (false) },
+                                       { "text", "#" + text.toDisplayString (false) } }));
+}
+
 double YouTubePlayer::getEstimatedTime() const
 {
     if (! isPlaying())
@@ -157,6 +165,8 @@ void YouTubePlayer::handleEvent (const juce::var& event)
     if (type == "pageReady")
     {
         state.pageReady = true;
+        if (background.has_value())
+            setBackground (background->first, background->second);
         return;
     }
 

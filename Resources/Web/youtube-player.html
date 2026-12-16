@@ -18,7 +18,13 @@
                font-family: var(--font-ui); font-size: var(--font-size-body);
                user-select: none; -webkit-user-select: none; }   /* ラジアルメニューの操作で、ページが選択されて光らないように */
   #shield:focus, #shield:focus-visible { outline: none; }
-  #player, #message { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #message { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  /* 動画の枠は、いつも 16:9 のまま、場所の真ん中に一番大きく置く (作者の指示 2026-12-16)。
+     枠を場所いっぱいにすると、縦長の場所で、再生前のサムネイルが YouTube の中で引き伸ばされるため。
+     YouTube のページの中 (別のドメイン) は CSS で直せないので、枠のほうを動画の形にする。
+     16:9 でない動画 (縦の動画など) は、YouTube が枠の中で黒い帯を付けて縮める */
+  #player { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 0;
+            width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); }
   /* 動画の上に透明な板を置き、マウスが YouTube に届かないようにする。
      YouTube はマウスが乗ると題名や操作の帯 (オーバーレイ) を出すため。再生の操作はアプリから行う */
   #shield { position: absolute; inset: 0; z-index: 10; }
@@ -92,6 +98,12 @@
       case "pause":  if (playerReady) player.pauseVideo(); break;
       case "cursor": document.documentElement.classList.toggle("noCursor", !!cmd.hidden); break;
       case "countdown": showCountdown(cmd.number, cmd.caption); break;
+      // 動画のまわりの色 (ダークのテーマは真っ黒、ライトは薄いグレー。作者の指示)
+      case "background":
+        document.documentElement.style.background = cmd.colour;
+        document.body.style.background = cmd.colour;
+        document.body.style.color = cmd.text;
+        break;
       case "seek":   if (playerReady) seek(Math.max(0, cmd.seconds)); break;
       case "rate":   if (playerReady) player.setPlaybackRate(cmd.rate); break;
       case "volume": volume = cmd.volume; if (playerReady && !warming) { player.unMute(); player.setVolume(volume); } break;

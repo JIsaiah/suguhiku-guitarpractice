@@ -100,12 +100,14 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     // 音源もタブ譜も無いとき (新規作成で曲名だけ決めたとき) に、タブ譜の枠の真ん中に出すボタン
     emptyScoreButton.setButtonText ("タブ譜を選択"_jp);
+    emptyScoreButton.setFrameless (false);   // ほかの 2 つと同じ枠のボタン。文字の左に + のアイコン
+    emptyScoreButton.setIconSize (16.0f);
     emptyFileButton.setButtonText ("音源ファイルを選ぶ"_jp);
     emptyUrlButton.setButtonText ("YouTube の URL を貼り付け"_jp);
     emptyScoreButton.onClick = [this] { chooseScoreFile(); };
     emptyFileButton.onClick = [this] { chooseSourceFile(); };
     emptyUrlButton.onClick = [this] { pasteYouTubeUrl(); };
-    for (auto* b : { &emptyScoreButton, &emptyFileButton, &emptyUrlButton })
+    for (auto* b : std::initializer_list<juce::TextButton*> { &emptyScoreButton, &emptyFileButton, &emptyUrlButton })
     {
         b->setMouseClickGrabsKeyboardFocus (false);
         b->setWantsKeyboardFocus (false);
@@ -120,13 +122,19 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     //==== 左: タブ譜 ====
     positionLabel.setFont (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold));
     positionLabel.setJustificationType (juce::Justification::centredRight);
-    scoreChooseButton.setButtonText ("タブ譜を選択"_jp);
     scoreRemoveButton.setButtonText ("タブ譜を外す"_jp);
-    scoreChooseButton.onClick = [this] { chooseScoreFile(); };
     scoreRemoveButton.onClick = [this] { removeScore(); };
-    swapButton.setButtonText ("動画と入れ替え"_jp);
+    // 入れ替えと「タブ譜を選択」は、右の音源のカードの見出しの隣のアイコン (作者の指示 2026-12-16)
+    scoreChooseButton.setTooltip ("タブ譜を選択 (Guitar Pro、PDF、MusicXML)"_jp);
+    scoreChooseButton.onClick = [this] { chooseScoreFile(); };
     swapButton.setTooltip ("タブ譜と動画の場所を入れ替えます (タブ譜つきの動画で練習するとき)"_jp);
     swapButton.onClick = [this] { toggleSwap(); };
+    for (auto* b : { &scoreChooseButton, &swapButton })
+    {
+        b->setIconSize (16.0f);
+        b->setMouseClickGrabsKeyboardFocus (false);
+        b->setWantsKeyboardFocus (false);
+    }
 
     // 小節を同じ幅で並べる (アプリ全体の好みとして保存する)
     equalBarsButton.setButtonText ("小節を同じ幅に"_jp);
@@ -170,6 +178,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     youtube.onKey = [this] (const juce::String& key) { handlePageKey (key); };
     // 動画表示 (入れ替え中) で、動画を押すと再生・停止 (作者の指示)。再生ボタンと同じ (1回目はカウントダウン)
     youtube.onClicked = [this] { if (isSwapped()) perform (Command::togglePlay); grabKeyboardFocus(); };
+    applyVideoBackground();   // テーマに合わせた動画のまわりの色 (テーマを変えたときは lookAndFeelChanged でも)
     scoreView.onClicked = [this] { if (isSwapped()) perform (Command::togglePlay); };
     timeline.onSeek = [this] (double seconds) { if (sourceReady) seekTo (seconds); };
     timeline.onRightClick = [this] (double seconds) { showToneChangeMenu (seconds); };
@@ -203,10 +212,16 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     videoCollapseButton.setMouseClickGrabsKeyboardFocus (false);
     videoCollapseButton.setWantsKeyboardFocus (false);
     videoCollapseButton.onClick = [this] { toggleVideoCard(); };
-    // 見た目は 32×22 のまま、押せる範囲だけ広げる (resized で 40×30 に置く)
-    videoCollapseButton.getProperties().set ("visualWidth", 32);
-    videoCollapseButton.getProperties().set ("visualHeight", 22);
+    // 押せる範囲は 40×30 (resized)。枠なし (作者の指示 2026-12-16。下の帯の ▶ と同じく、マウスを乗せるとアクセントの色)
+    videoCollapseButton.getProperties().set ("frameless", true);
     videoCollapseButton.getProperties().set ("fontHeight", DesignTokens::FontSize::label);
+    videoCollapseButton.onStateChange = [this]
+    {
+        if (videoCollapseButton.isOver() || videoCollapseButton.isDown())
+            videoCollapseButton.setColour (juce::TextButton::textColourOffId, findColour (ThemeColourIds::accent));
+        else
+            videoCollapseButton.removeColour (juce::TextButton::textColourOffId);
+    };
     addAndMakeVisible (videoCollapseButton);
 
     // 下の帯をたたむ ▶ (帯の右上) と、出す ◀ (たたんだあと右下)。たたんだかはアプリの設定に覚える
@@ -275,7 +290,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     toneButtons[1].setTooltip ("アプリに入っているアンプのモデル (NAM) で歪ませます"_jp);
     for (auto& b : toneButtons)   // 作者のレイアウト: 大きなボタンに太い文字
     {
-        b.getProperties().set ("fontHeight", DesignTokens::FontSize::subtitle);
+        b.getProperties().set ("fontHeight", DesignTokens::FontSize::body);   // 少し小さく (作者の指示 2026-12-16。前は subtitle)
         b.getProperties().set ("fontBold", true);
     }
     toneButtons[namToneIndex].setTooltip ("NAM のアンプのモデル (.nam) とキャビネットの IR (.wav) で鳴らします"_jp);
@@ -1085,6 +1100,7 @@ void SessionScreen::loadScore()
     scoreViewer.onError = [this] (const juce::String& message) { setStatus ("タブ譜: "_jp + message); };
 
     scoreViewer.setColours (theme.getPalette());
+    applyVideoBackground();
     scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
     scoreViewer.load (currentScoreFile(), session.scoreTrackIndex);
     updateScoreUi();
@@ -1525,8 +1541,20 @@ void SessionScreen::updateEmptyPrompt()
     const auto empty = ! hasSource() && session.scorePath.isEmpty();
     scoreView.setEmptySession (empty);
 
-    for (auto* b : { &emptyScoreButton, &emptyFileButton, &emptyUrlButton })
+    // 音源はあるがタブ譜が無く、左の大きな枠がタブ譜のとき: 真ん中に「＋ タブ譜を選択」だけ (作者の指示 2026-12-16)
+    const auto noScore = hasSource() && session.scorePath.isEmpty() && ! isSwapped();
+    scoreView.setNoScore (noScore);
+
+    for (auto* b : { &emptyFileButton, &emptyUrlButton })
         b->setVisible (empty);
+    emptyScoreButton.setVisible (empty || noScore);
+
+    if (noScore)
+    {
+        emptyScoreButton.setBounds (scoreView.getBounds().withSizeKeepingCentre (juce::jmin (scoreView.getWidth() - 40, 200), 48));
+        emptyScoreButton.toFront (false);
+        return;
+    }
 
     if (! empty)
         return;
@@ -1541,7 +1569,7 @@ void SessionScreen::updateEmptyPrompt()
     row.removeFromLeft (12);
     emptyUrlButton.setBounds (row);
 
-    for (auto* b : { &emptyScoreButton, &emptyFileButton, &emptyUrlButton })
+    for (auto* b : std::initializer_list<juce::TextButton*> { &emptyScoreButton, &emptyFileButton, &emptyUrlButton })
         b->toFront (false);
 }
 
@@ -1728,6 +1756,7 @@ void SessionScreen::updateScoreOnly (double nowMs)
 juce::String SessionScreen::snapshotWithoutPluginStates() const
 {
     auto s = session;   // juce::String は中身を共有するので、コピーしても状態の文字は複製されない
+    s.lastOpened = {};   // 最後に練習した日時は、自分で変えるものではない (30 秒で記録しても「未保存」にしない)
     s.pluginState = {};
     for (auto& slot : s.toneSlots)
         slot.pluginState = {};
@@ -1741,6 +1770,26 @@ void SessionScreen::markSaved()
     for (size_t i = 0; i < session.toneSlots.size(); ++i)
         savedPluginStates[i + 1] = session.toneSlots[i].pluginState;
     knownDifferentStates.fill ({});
+}
+
+void SessionScreen::recordPracticeIfLongEnough()
+{
+    if (practiceRecorded || openContext.isSetlist()
+        || juce::Time::getMillisecondCounterHiRes() - openedAtMs < practiceRecordAfterMs)
+        return;
+
+    practiceRecorded = true;
+    // ファイルの last_opened だけを書き換える (一覧の並びの更新日時は変えない。未保存の変更はファイルに入らない)。
+    // ファイル名が曲名に合わせて変わることがあるので、新しい名前 (ID) を使う
+    const auto wasDirty = isDirty();
+    const auto newId = store.markOpened (session.id);
+    session.lastOpened = juce::Time::getCurrentTime();   // あとで保存しても、記録した日時のままにする
+    if (newId != session.id)
+    {
+        session.id = newId;
+        if (! wasDirty)
+            markSaved();   // 名前が変わっただけで「未保存」にしない
+    }
 }
 
 bool SessionScreen::isDirty() const
@@ -4213,6 +4262,8 @@ void SessionScreen::timerCallback()
             pluginStateChanged = tone->getParameterFingerprint() != pluginBaselineState;
     }
 
+    recordPracticeIfLongEnough();
+
     const auto dirty = isDirty();
     saveButton.setMarked (dirty);   // 未保存の変更があると、右上に印
     saveButton.setTooltip (dirty ? "保存 (Ctrl+S)。保存していない変更があります"_jp : "保存 (Ctrl+S)"_jp);
@@ -4255,7 +4306,16 @@ void SessionScreen::lookAndFeelChanged()
         label->setColour (juce::Label::textColourId, findColour (ThemeColourIds::textMuted));
 
     scoreViewer.setColours (theme.getPalette());
+    applyVideoBackground();
     repaint();
+}
+
+// YouTube の動画のまわり (16:9 の枠の外) の色 (作者の指示 2026-12-16): ダークのテーマ (真っ黒も) は真っ黒、ライトは薄いグレー (背景の色)
+void SessionScreen::applyVideoBackground()
+{
+    const auto& p = theme.getPalette();
+    const bool dark = p.background.getPerceivedBrightness() < 0.5f;
+    youtube.setBackground (dark ? juce::Colours::black : p.background, p.textMuted);
 }
 
 void SessionScreen::toggleSidePanel()
@@ -4535,7 +4595,7 @@ void SessionScreen::resized()
     // スクロールする部分 (sideScroll) の中の部品は、sideScroll ごと隠せばよい
     for (auto* c : std::initializer_list<juce::Component*> {
              &sourceHeading, &videoCollapseButton, &splitter, &videoView, &sourceInfoLabel, &sourceRemoveButton,
-             &chooseFileButton, &pasteUrlButton, &sideScroll })
+             &chooseFileButton, &pasteUrlButton, &sideScroll, &swapButton, &scoreChooseButton })
         c->setVisible (sidePanelVisible);
 
     // たたんだ下の帯を出すボタン (作者の指示): 右のパネルのいちばん下に、パネルと同じ幅の細いボタン。
@@ -4598,7 +4658,14 @@ void SessionScreen::resized()
         auto sourceHeadingRow = source.removeFromTop (20);
         // 押せる範囲は 40×30 (見た目は 32×22。visualWidth / visualHeight)。右端と高さの真ん中は前と同じ
         videoCollapseButton.setBounds (sourceHeadingRow.removeFromRight (32).withSizeKeepingCentre (40, 30));
-        sourceHeading.setBounds (sourceHeadingRow);
+        // 見出し (「音源」か「タブ譜」) は文字の幅だけ。そのすぐ右に、入れ替えと「タブ譜を選択」のアイコン (作者の指示)。
+        // アイコンの押せる範囲は 28×28 (見出しの行より少し高い)
+        const auto headingWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (sourceHeading.getFont(), sourceHeading.getText())
+                                                    * AppLookAndFeel::textScale) + 6;
+        sourceHeading.setBounds (sourceHeadingRow.removeFromLeft (juce::jmin (headingWidth, sourceHeadingRow.getWidth())));
+        swapButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
+        scoreChooseButton.setVisible (isSwapped());   // + はカードがタブ譜を出しているときだけ
+        scoreChooseButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
         source.removeFromTop (4);
         source.setHeight (openHeight - 24);   // 中身は開いたときの並びのまま (はみ出す分は下で隠す)
         videoView.setBounds (source.removeFromTop (videoHeight));
@@ -4797,13 +4864,16 @@ void SessionScreen::resized()
     }
 
     //==== 左: タブ譜の見出し、タブ譜、再生位置バー ====
-    // 右寄せで「小節を同じ幅に・動画と入れ替え・タブ譜を選択・タブ譜を外す」。左はタブ譜の名前
+    // 右寄せで「ここから流す・小節を同じ幅に・タブ譜を外す」。左はリード・バッキング
     // (作者のレイアウトの左の「リード」「バッキング」は、タブ譜の切り替えを作るときに置く)
-    auto scoreHeader = area.removeFromTop (34);
+    // タブ譜が無いときは、見出しのボタンが全部隠れていて行が空く。その行を取らず、左の大きな枠 (入れ替え中の動画・
+    // 「＋ タブ譜を選択」) の上端を、右のパネルの上端にそろえる (作者の指示 2026-12-16)
+    const bool hasScoreHeader = session.scorePath.isNotEmpty();
+    auto scoreHeader = area.removeFromTop (hasScoreHeader ? 34 : 0);
     {
         // PDF のときは「タブ譜が流れる速度」の欄が入るので、ボタンを少し細くする (文字は収まる幅)
         const bool pdf = session.isPdfScore();
-        const bool hasScore = session.scorePath.isNotEmpty();   // 無ければ、タブ譜のためのボタンは隠している (updatePdfUi)
+        const bool hasScore = hasScoreHeader;   // 無ければ、タブ譜のためのボタンは隠している (updatePdfUi)
         const int partWidth = pdf ? 76 : 90;
         if (hasScore)
         {
@@ -4823,8 +4893,7 @@ void SessionScreen::resized()
             scoreHeader.removeFromRight (6);
         };
         placeRight (scoreRemoveButton, pdf ? 96 : 110);
-        placeRight (scoreChooseButton, pdf ? 96 : 110);
-        placeRight (swapButton, pdf ? 108 : 120);
+        // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
         placeRight (equalBarsButton, 120);
         placeRight (scoreStartButton, pdf ? 140 : 120);   // 「ここから流す」(PDF は「スクロール開始位置」。作者のレイアウト)
         scoreHeader.removeFromRight (2);
@@ -4840,7 +4909,8 @@ void SessionScreen::resized()
     }
     positionLabel.setVisible (false);   // 「小節 ○ 拍 ○」は、作者のレイアウトに無いので出さない (タブ譜のカーソルと再生バーで分かる)
     // タブ譜のファイル名は出さない (作者の指示)。残りの幅は空けておく
-    area.removeFromTop (6);
+    if (hasScoreHeader)
+        area.removeFromTop (6);
 
     // セットリスト用メニュー (Setlist で開いたときだけ)。右のパネルの高さを減らさないよう、左の列の下に置く
     if (openContext.isSetlist())

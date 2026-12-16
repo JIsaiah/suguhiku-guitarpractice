@@ -126,20 +126,36 @@ public:
             return;
         }
 
+        if (noScore)
+        {
+            // タブ譜が無いとき: 真ん中の「＋ タブ譜を選択」(練習画面が置く) の下に、選べる種類だけ出す
+            g.setColour (findColour (ThemeColourIds::textMuted));
+            g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
+            g.drawText ("Guitar Pro、PDF、MusicXML"_jp, bounds.withSizeKeepingCentre (bounds.getWidth(), 24).translated (0, 40),
+                        juce::Justification::centred);
+            return;
+        }
+
         g.setColour (findColour (juce::Label::textColourId));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::display, juce::Font::bold)));
         g.drawText ("小節 "_jp + juce::String (bar) + "   拍 "_jp + juce::String (beat),
                     bounds.withSizeKeepingCentre (bounds.getWidth(), 90), juce::Justification::centred);
+    }
 
-        g.setColour (findColour (ThemeColourIds::textMuted));
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
-        g.drawText ("タブ譜がありません。上の「タブ譜を選択」から選べます (Guitar Pro、PDF、MusicXML)"_jp,
-                    bounds.withSizeKeepingCentre (bounds.getWidth(), 30).translated (0, 70), juce::Justification::centred);
+    // タブ譜が無いとき (音源はある): 真ん中に「＋ タブ譜を選択」を置くので、小節・拍は描かない (作者の指示 2026-12-16)
+    void setNoScore (bool none)
+    {
+        if (none != noScore)
+        {
+            noScore = none;
+            repaint();
+        }
     }
 
 private:
     int bar = 0, beat = 0;
     bool emptySession = false;
+    bool noScore = false;
     bool audioMode = false;
     juce::String audioName, timeText { "00:00.0 / 00:00.0" };   // 再生位置が届くまでの表示
 };

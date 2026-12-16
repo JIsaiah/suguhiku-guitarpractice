@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GuitarPractice VERSION 1.1.2 LANGUAGES C CXX)
+project(GuitarPractice VERSION 1.1.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -168,6 +168,7 @@ juce_add_binary_data(GuitarPracticeData
         "svg icons/media-play-svgrepo-com.svg"
         "svg icons/media-pause-svgrepo-com.svg"
         "svg icons/plus-svgrepo-com.svg"
+        "svg icons/switch-arrows-svgrepo-com.svg"
         "svg icons/setting-2-svgrepo-com.svg"
         "svg icons/trash-svgrepo-com.svg"
         "svg icons/sort-sortable-anchor-table-order-desc-asc-svgrepo-com.svg"
