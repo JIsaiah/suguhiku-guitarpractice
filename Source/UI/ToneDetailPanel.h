@@ -8,8 +8,8 @@
 // 音色の設定 (NAM)。練習画面の上に重ねて表示する (チューナーと同じ)
 //   アンプのモデル (.nam)、キャビネットの IR (.wav)、入力の大きさ、ノイズゲート、入力・出力のメーター、
 //   読み込みの状態、オーディオデバイスの情報 (ASIO か、遅延、CPU)
-class ToneDetailPanel final : public juce::Component,
-                              private juce::Timer
+// アニメーションは VBlankAttachment で画面の書き換えに合わせる (60 Hz でも 144 Hz でもなめらか)
+class ToneDetailPanel final : public juce::Component
 {
 public:
     ToneDetailPanel (AudioEngine& engine, Session& session);
@@ -24,7 +24,7 @@ public:
     static constexpr int preferredWidth = 640, preferredHeight = 510;   // ノイズゲートの行の分、470 から高くした
 
 private:
-    void timerCallback() override;
+    void onFrame (double nowMs);
     void chooseFile (bool isAmp);
     void clearFile (bool isAmp);
     void updateFileLabels();
@@ -43,9 +43,12 @@ private:
     juce::TextButton audioSettingsButton;
     BackButton closeButton;   // 題の左の戻る矢印 (アプリ共通)
 
-    // メーター (dB)。表示は、上がるときはすぐ、下がるときはゆっくり
+    // メーター (dB)。表示は、上がるときはすぐ、下がるときはゆっくり (45 dB/秒で下がる)
     float inputLevelDb = -60.0f, outputLevelDb = -60.0f;
     bool inputClipped = false, outputClipped = false;
-    int clipHoldFrames = 0;
+    double clipStartMs = 0.0;   // 音割れが始まった時刻 (1.5 秒間表示)
     juce::Rectangle<int> inputMeterArea, outputMeterArea;
+    double lastFrameMs = 0.0;
+
+    std::unique_ptr<juce::VBlankAttachment> vblank;
 };

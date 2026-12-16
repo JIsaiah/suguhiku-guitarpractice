@@ -440,7 +440,7 @@ public:
         if (! dragging && ! zoomed)
             return;
 
-        stopTimer();          // 端でずらす動きも止める
+        zoomVBlank = nullptr; // 端でずらす動きも止める
         edgeSinceMs = -1.0;
         dragging = zoomed = false;
         position = dragSeconds;   // 次の位置の報告が届くまで、離した位置を表示しておく
@@ -462,15 +462,10 @@ public:
 
 private:
     // ダブルクリックの2回目を押し続けた: 針のまわりを拡大する
-    // 拡大中は、端でずらすために 30 回/秒で呼ぶ (scrollAtEdge)
+    // 拡大中は VBlankAttachment で端のスクロールと再描画を行う (30 Hz のタイマーより 144 Hz でもなめらか)
     void timerCallback() override
     {
-        if (zoomed)
-        {
-            scrollAtEdge();
-            return;
-        }
-
+        // ホールド検出の一発タイマー (zoomed 中には来ない)
         stopTimer();
         if (! waitingForHold)
             return;
@@ -484,7 +479,13 @@ private:
         const auto mouseX = getMouseXYRelative().x;
         dragSeconds = secondsAt (mouseX);
         alignZoomTo (dragSeconds, mouseX);
-        startTimerHz (30);
+
+        // 拡大中は画面の書き換えのたびに端のスクロールと再描画をする (VBlank)
+        zoomVBlank = std::make_unique<juce::VBlankAttachment> (this, [this] (double)
+        {
+            scrollAtEdge();
+            repaint();
+        });
         repaint();
     }
 
@@ -518,7 +519,7 @@ private:
         const auto before = dragSeconds;
         dragSeconds = juce::jlimit (0.0, length, dragSeconds + direction * edgeScrollPerSecond * elapsed);
         zoomStart += dragSeconds - before;
-        repaint();
+        // repaint は VBlank コールバックが行う
     }
 
     // 拡大した範囲の中での、x の位置の割合 (0〜1)
@@ -643,6 +644,8 @@ private:
     int holdStartX = 0;
     double zoomStart = 0.0, zoomAnchorSeconds = 0.0;
     double edgeSinceMs = -1.0, lastEdgeTickMs = 0.0;   // 針を端に置き始めた時刻 (-1 = 端にいない)
+    // 拡大中の VBlank (端スクロール + 再描画を画面の書き換えに合わせる。30 Hz タイマーより 144 Hz でもなめらか)
+    std::unique_ptr<juce::VBlankAttachment> zoomVBlank;
 };
 
 // ずらしの操作: 「◀ -10 ms」[値]「+10 ms ▶」

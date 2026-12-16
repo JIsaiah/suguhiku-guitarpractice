@@ -43,7 +43,9 @@ TunerPanel::TunerPanel (AudioEngine& e)
     while (engine.readTunerInput (incoming.data(), analysisSize) > 0) {}
 
     engine.setTunerActive (true);
-    startTimerHz (30);   // 表示をなめらかにするため。音程の解析は 1/2 の頻度
+    // 画面の書き換えのタイミング (VBlank) で動かす: 60 Hz でも 144 Hz でも同じなめらかさになる
+    lastFrameMs = juce::Time::getMillisecondCounterHiRes();
+    vblank = std::make_unique<juce::VBlankAttachment> (this, [this] (double t) { onFrame (t * 1000.0); });
 }
 
 TunerPanel::~TunerPanel()
@@ -87,22 +89,31 @@ void TunerPanel::analyse()
     }
 }
 
-void TunerPanel::timerCallback()
+void TunerPanel::onFrame (double nowMs)
 {
-    if (--analyseCountdown <= 0)
+    // 音程の解析: 約 15 Hz (67 ms ごと)。毎フレーム呼ぶと CPU 無駄遣いになるため経過時間で抑える
+    if (nowMs - lastAnalyseMs >= 67.0)
     {
-        analyseCountdown = 2;
+        lastAnalyseMs = nowMs;
         analyse();
     }
 
-    shownCents += (targetCents - shownCents) * 0.4;
+    // 表示位置を目標へ近づける: 経過時間ベース (30 Hz のときと同じ速さ。tau ≈ 65 ms)
+    const double dtMs = nowMs - lastFrameMs;
+    lastFrameMs = nowMs;
+    if (dtMs > 0.0 && dtMs < 200.0)
+    {
+        const double alpha = 1.0 - std::exp (-dtMs / 65.0);
+        shownCents += (targetCents - shownCents) * alpha;
+    }
+
     repaint();
 }
 
 #if JUCE_DEBUG
 void TunerPanel::setTestFrequency (double hz)
 {
-    stopTimer();
+    vblank = nullptr;   // 開発用: VBlank を止めてテスト周波数を固定する
     frequency = hz;
     const auto midi = 69.0 + 12.0 * std::log2 (frequency / 440.0);
     targetCents = shownCents = (midi - std::round (midi)) * 100.0;

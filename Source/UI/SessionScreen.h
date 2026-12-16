@@ -195,10 +195,16 @@ private:
     // 大きな枠 (左) の上で、マウスを 3 秒動かさないとカーソルを隠す。動かすとまた出す (作者の指示。タイマーから)
     void updateCursorHiding();
     void useScoreFiles (const juce::Array<juce::File>& files);   // 選んだタブ譜のファイルに入れ替える
-    void updateBottomCollapseFade();   // 帯の ▶ を、帯の上にマウスがあるときだけフェードインする
+    // 帯の ▶ を、帯の上にマウスがあるときだけフェードインする (経過時間ベース。VBlank から呼ぶ)
+    void updateBottomCollapseFade (double nowMs);
     juce::Point<float> lastMousePosition;
     double lastMouseMoveMs = 0.0;
     bool mainCursorHidden = false;
+    // 下の帯フェード: 経過時間ベース (144 Hz でも速くならない)
+    bool bottomFadePreviousShow = false;
+    double bottomFadeStartMs = 0.0;
+    // 画面の書き換えのタイミング (VBlank) で針・ローディング・フェードを更新 (なめらかな動き)
+    std::unique_ptr<juce::VBlankAttachment> frameVBlank;
     bool videoCardCollapsed = false;
     FoldAnimation videoFold { *this };   // 音源のカードを上へたたむ・下へ広げる動き (作者の指示)
 

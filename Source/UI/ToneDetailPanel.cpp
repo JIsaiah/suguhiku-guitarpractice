@@ -89,8 +89,10 @@ ToneDetailPanel::ToneDetailPanel (AudioEngine& e, Session& s)
         addAndMakeVisible (c);
 
     updateFileLabels();
-    timerCallback();   // 開いた直後から、状態とデバイスの情報を出しておく
-    startTimerHz (30);
+    lastFrameMs = juce::Time::getMillisecondCounterHiRes();
+    onFrame (lastFrameMs);   // 開いた直後から、状態とデバイスの情報を出しておく
+    // 画面の書き換えのタイミング (VBlank) で動かす: 60 Hz でも 144 Hz でも同じなめらかさになる
+    vblank = std::make_unique<juce::VBlankAttachment> (this, [this] (double t) { onFrame (t * 1000.0); });
 }
 
 //==============================================================================
@@ -218,30 +220,36 @@ void ToneDetailPanel::updateGateEnabled()
                                     "弾いた音の消え際が切れるときは、左に戻してください。ダブルクリックでオフ"_jp);
 }
 
-void ToneDetailPanel::timerCallback()
+void ToneDetailPanel::onFrame (double nowMs)
 {
     updateGateEnabled();   // 開いている間に音色が変わっても合わせる
 
-    // メーター: 上がるときはすぐ、下がるときは 1 フレームに 1.5 dB ずつ
-    const auto update = [] (float& shownDb, bool& clipped, float peak)
+    const double dtMs = nowMs - lastFrameMs;
+    lastFrameMs = nowMs;
+    const float dtSec = (float) juce::jlimit (0.0, 0.2, dtMs / 1000.0);
+
+    // メーター: 上がるときはすぐ、下がるときは 45 dB/秒 (経過時間ベース。144 Hz でも速くならない)
+    const auto update = [dtSec] (float& shownDb, bool& clipped, bool& anyClipped, double& clipStartMs, float peak, double nowMs2)
     {
         const auto db = juce::Decibels::gainToDecibels (peak, meterFloorDb);
-        shownDb = juce::jmax (db, shownDb - 1.5f);
+        shownDb = juce::jmax (db, shownDb - 45.0f * dtSec);
         if (peak >= 0.99f)
+        {
             clipped = true;
+            anyClipped = true;
+            clipStartMs = nowMs2;
+        }
     };
 
-    update (inputLevelDb, inputClipped, engine.takeInputPeak());
-    update (outputLevelDb, outputClipped, engine.takeOutputPeak());
+    bool anyClipped = false;
+    update (inputLevelDb, inputClipped, anyClipped, clipStartMs, engine.takeInputPeak(), nowMs);
+    update (outputLevelDb, outputClipped, anyClipped, clipStartMs, engine.takeOutputPeak(), nowMs);
 
-    // 赤い表示 (音割れ) は 1.5 秒ほど残す
-    if (inputClipped || outputClipped)
+    // 赤い表示 (音割れ) は 1.5 秒残す
+    if ((inputClipped || outputClipped) && ! anyClipped)
     {
-        if (++clipHoldFrames > 45)
-        {
+        if (nowMs - clipStartMs > 1500.0)
             inputClipped = outputClipped = false;
-            clipHoldFrames = 0;
-        }
     }
 
     statusLabel.setText (describeStatus(), juce::dontSendNotification);

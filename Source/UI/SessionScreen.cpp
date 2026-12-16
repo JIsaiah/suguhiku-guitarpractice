@@ -687,6 +687,25 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     startTimerHz (30);
     updateLoading();   // 音源もタブ譜も無いときなどは、すぐに消す
 
+    // 画面の書き換えのタイミング (VBlank) で針・ローディング・フェードを更新する。
+    // Timer は画面と同期しないため、144 Hz など高リフレッシュレートの画面では針がカクつく。
+    // VBlankAttachment は毎フレーム呼ばれるので、どのリフレッシュレートでもなめらかになる。
+    frameVBlank = std::make_unique<juce::VBlankAttachment> (this, [this] (double /*ts*/)
+    {
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        // 再生バーの針 (毎フレーム最新の位置で描き直す)
+        const auto pos = getPosition(), len = getLength();
+        timeline.setState (pos, len,
+                           session.loopStartMs / 1000.0, session.loopEndMs / 1000.0, session.loopEnabled);
+        timeline.setRange (session.sourceStartMs > 0 ? session.sourceStartMs / 1000.0 : -1.0,
+                           session.sourceEndMs   > 0 ? session.sourceEndMs   / 1000.0 : -1.0);
+        // ローディングの回る弧
+        if (loading)
+            loadingOverlay.repaint();
+        // 下の帯の ▶ フェード
+        updateBottomCollapseFade (nowMs);
+    });
+
     // ラジアルメニュー: マウスの左右を同時に (または真ん中のボタンを) 0.2 秒押し続けると、カーソルのところに出る
     radialMenu = std::make_unique<RadialMenu> (*this, [this] { return makeRadialItems(); });
     radialMenu->onOpenChanged = [this] (bool open) { scoreViewer.setFrozen (open); };   // 出している間、タブ譜を止める
@@ -3516,7 +3535,7 @@ void SessionScreen::updateLoading()
     }
 
     loadingOverlay.toFront (false);
-    loadingOverlay.repaint();   // 回る弧を動かす
+    // repaint は frameVBlank が毎フレーム呼ぶ (144 Hz でもなめらかな回る弧)
 }
 
 void SessionScreen::toggleBottomBar()
@@ -4026,24 +4045,29 @@ void SessionScreen::updateCursorHiding()
     juce::Desktop::getInstance().getMainMouseSource().forceMouseCursorUpdate();
 }
 
-void SessionScreen::updateBottomCollapseFade()
+void SessionScreen::updateBottomCollapseFade (double nowMs)
 {
-    // 帯が出ていて、マウスが帯の上 (または ▶ を押している途中) なら出す。約 0.15 秒で出し入れする (30 回/秒で呼ばれる)
-    const bool show = ! bottomBarCollapsed && bottomBarArea.contains (getMouseXYRelative())
+    // 帯が出ていて、マウスが帯の上 (または ▶ を押している途中) なら出す。約 0.15 秒で出し入れする。
+    // 経過時間ベース (144 Hz でも速くならない。フレーム数で動かすと速くなりすぎる)
+    const bool show = (! bottomBarCollapsed && bottomBarArea.contains (getMouseXYRelative()))
                       || bottomCollapseButton.isDown();
-    const auto current = bottomCollapseButton.getAlpha();
-    const auto target = show ? 1.0f : 0.0f;
-    if (current != target)
+
+    if (show != bottomFadePreviousShow)
     {
-        constexpr float step = 1.0f / 4.5f;
-        bottomCollapseButton.setAlpha (show ? juce::jmin (1.0f, current + step) : juce::jmax (0.0f, current - step));
+        bottomFadePreviousShow = show;
+        bottomFadeStartMs = nowMs;
     }
+
+    constexpr double fadeDurationMs = 150.0;
+    const float t = (float) juce::jlimit (0.0, 1.0, (nowMs - bottomFadeStartMs) / fadeDurationMs);
+    const float alpha = show ? t : 1.0f - t;
+    bottomCollapseButton.setAlpha (alpha);
 }
 
 void SessionScreen::timerCallback()
 {
     updateCursorHiding();
-    updateBottomCollapseFade();
+    // updateBottomCollapseFade は frameVBlank に移動 (144 Hz でもなめらか)
     if (loading)
         updateLoading();
     updateScoreOnly (juce::Time::getMillisecondCounterHiRes());
@@ -4111,9 +4135,7 @@ void SessionScreen::timerCallback()
         youtube.warmUp();
     }
 
-    timeline.setState (position, length, session.loopStartMs / 1000.0, session.loopEndMs / 1000.0, session.loopEnabled);
-    timeline.setRange (session.sourceStartMs > 0 ? session.sourceStartMs / 1000.0 : -1.0,
-                       session.sourceEndMs > 0 ? session.sourceEndMs / 1000.0 : -1.0);
+    // timeline.setState / setRange は frameVBlank に移動 (毎フレーム更新でなめらかな針の動き)
 
     // プラグインのつまみを動かしたか (1秒ごと。状態を取り出すのは軽くないため)
     if (--pluginStateCheckCountdown <= 0)
