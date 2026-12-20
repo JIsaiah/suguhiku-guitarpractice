@@ -292,6 +292,7 @@
         pdfSpeed = Math.max(0.01, (cmd.percent | 0) / 100);
         setPosition(currentSeconds(performance.now()), timing.bpm, timing.offset);
         break;
+      case "pdfToEnd": pdfToEnd(); break;
       case "pdfRepeats":
         pdfRepeats = (cmd.repeats || []).map(function (r) { return { start: +r.start, end: +r.end, count: Math.max(2, r.count | 0) }; })
                                        .filter(function (r) { return r.end > r.start; })
@@ -413,6 +414,7 @@
   function clearPdf() {
     if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
     pdfPages = [];
+    pdfPausedSeconds = null;   // 別の PDF: 次に届いた位置へスクロールし直す
     pdfElement.querySelectorAll("canvas, .pdfRepeat, .pdfNote").forEach(function (c) { c.remove(); });
     pdfElement.style.display = "none";
   }
@@ -557,16 +559,85 @@
     }, 250);
   });
 
+  // ---- PDF の位置 (時刻) とスクロール ----
+  // 止まっているとき (作者の指示 2026-12-20):
+  //   ・自分でスクロールしたら、その場所 (読んでいる線) の時刻をアプリに知らせる (pdfSeek)。再生はそこから始まる
+  //   ・アプリが位置を変えたら (曲の頭へ・戻る・進む)、その場所へスクロールする
+  let pdfPausedSeconds = null;    // 止まっているときに、最後に合わせた時刻 (同じ時刻ではスクロールし直さない)
+  let pdfUserScrollAt = -1e9;     // 自分でスクロールした時刻 (直後は、アプリの位置でスクロールし直さない)
+  let pdfProgrammaticAt = -1e9;   // このページがスクロールさせた時刻 (その scroll は、自分のスクロールとして数えない)
+  let pdfScrollReportTimer = 0;
+
+  function setPdfScroll(top) {
+    pdfProgrammaticAt = performance.now();
+    scroller.scrollTop = Math.max(0, top);
+  }
+
+  // 流した距離 (px) と時刻 (秒) の変換。流した距離 = 拍 ÷ (100% のときの画面1つ分の拍) × 画面の高さ × 速さ
+  function pdfDistanceAt(seconds, bpm, offset) {
+    const beats = Math.max(0, (seconds - offset) * bpm / 60);
+    return beats / (pdfBarsPerScreenAt100 * 4) * scroller.clientHeight * pdfSpeed;
+  }
+  function pdfSecondsAt(distance) {
+    const beats = distance / (scroller.clientHeight * pdfSpeed) * (pdfBarsPerScreenAt100 * 4);
+    return timing.offset + beats * 60 / timing.bpm;
+  }
+
+  // 読んでいる線が y にあるときの、流した距離 (pdfLineY の逆)。繰り返しの中なら、1 回目に通るときの距離
+  function pdfDistanceForLine(target) {
+    let y = scroller.clientHeight * pdfReadingLine;
+    let distance = 0;
+    for (const r of pdfRepeats) {
+      const s = pdfPosToY(r.start), e = pdfPosToY(r.end);
+      if (e <= y) continue;
+      if (target <= e) return distance + Math.max(0, target - y);
+      const length = e - Math.min(s, e - 1);
+      distance += (e - y) + (r.count - 1) * length;
+      y = e;
+    }
+    return distance + Math.max(0, target - y);
+  }
+
+  function reportPdfScroll() {
+    if (!pdfDoc || pdfPages.length === 0 || clock.playing || timing.bpm <= 0) return;
+    const seconds = pdfSecondsAt(pdfDistanceForLine(scroller.scrollTop + scroller.clientHeight * pdfReadingLine));
+    pdfPausedSeconds = seconds;
+    clock = { seconds: seconds, at: performance.now(), rate: clock.rate, playing: false };
+    send("pdfSeek", { seconds: seconds });
+  }
+
+  scroller.addEventListener("scroll", function () {
+    if (!pdfDoc || clock.playing || performance.now() - pdfProgrammaticAt < 100) return;
+    pdfUserScrollAt = performance.now();
+    clearTimeout(pdfScrollReportTimer);
+    pdfScrollReportTimer = setTimeout(reportPdfScroll, 120);
+  }, { passive: true });
+
+  // 「最後へ」: 最後のページの終わりに、読んでいる線を合わせ、その時刻をアプリに知らせる
+  function pdfToEnd() {
+    if (!pdfDoc || pdfPages.length === 0 || clock.playing) return;
+    const last = pdfPages[pdfPages.length - 1];
+    setPdfScroll(last.offsetTop + last.offsetHeight - scroller.clientHeight * pdfReadingLine);
+    reportPdfScroll();
+  }
+
   function setPdfPosition(seconds, bpm, offset) {
     if (!pdfDoc || pdfPages.length === 0 || bpm <= 0) return;
-    // 流した距離 = 拍 ÷ (100% のときの画面1つ分の拍) × 画面の高さ × 速さ
-    const beats = Math.max(0, (seconds - offset) * bpm / 60);
-    const distance = beats / (pdfBarsPerScreenAt100 * 4) * scroller.clientHeight * pdfSpeed;
-    const y = pdfLineY(distance);
+    const y = pdfLineY(pdfDistanceAt(seconds, bpm, offset));
+    const top = y - scroller.clientHeight * pdfReadingLine;
 
-    // 再生中は、読んでいる線が画面の上から 3 割のところに来るように流す (止まっているときは、作者がスクロールしたままにする)
-    if (clock.playing)
-      scroller.scrollTop = Math.max(0, y - scroller.clientHeight * pdfReadingLine);
+    // 再生中は、読んでいる線が画面の上から 3 割のところに来るように流す
+    if (clock.playing) {
+      setPdfScroll(top);
+      pdfPausedSeconds = null;
+      return;
+    }
+
+    // 止まっているとき: アプリが位置を変えたときだけ、その場所へ。自分でスクロールした直後は動かさない
+    if (pdfPausedSeconds !== null && Math.abs(seconds - pdfPausedSeconds) < 0.02) return;
+    pdfPausedSeconds = seconds;
+    if (performance.now() - pdfUserScrollAt < 500) return;
+    setPdfScroll(top);
   }
 
   // 再生位置 (秒) から、今の小節と小節の中の位置を求めて、カーソルを動かす

@@ -46,9 +46,12 @@ private:
     // メーター (dB)。表示は、上がるときはすぐ、下がるときはゆっくり (45 dB/秒で下がる)
     float inputLevelDb = -60.0f, outputLevelDb = -60.0f;
     bool inputClipped = false, outputClipped = false;
+    float paintedInputDb = 1.0f, paintedOutputDb = 1.0f;   // 最後に描いたときの値 (変わったときだけ描き直す)
+    bool paintedClipped = false;
     double clipStartMs = 0.0;   // 音割れが始まった時刻 (1.5 秒間表示)
     juce::Rectangle<int> inputMeterArea, outputMeterArea;
     double lastFrameMs = 0.0;
+    double lastLabelsMs = -1.0e9;   // 状態・デバイスの文字を最後に書き直した時刻 (1秒に4回まで)
 
     std::unique_ptr<juce::VBlankAttachment> vblank;
 };

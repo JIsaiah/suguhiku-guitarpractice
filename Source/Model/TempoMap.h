@@ -23,6 +23,29 @@ struct TempoMap
     bool isConstant() const noexcept { return changes.size() < 2; }
     double firstBpm() const noexcept { return changes.empty() ? 0.0 : changes.front().bpm; }
 
+    // 時刻 (秒) で決めた BPM の変化 (再生バーの BPM の変化。作者の指示 2026-12-20) から作る。
+    // 拍は originSeconds (メトロノームの起点) から数える。最初のテンポは startBpm (BPM のつまみ)。
+    // changes は「この時刻から、この BPM」の並び (時刻の順)。起点より前の変化は、拍 0 のすぐ後ろに置く
+    // (最初のテンポ = つまみ のまま、すぐに変わる。secondsAt・beatsAt は、つまみと最初のテンポの割合で全体を変えるため)
+    static TempoMap fromTimedChanges (double startBpm, double originSeconds, const std::vector<std::pair<double, double>>& changes)
+    {
+        TempoMap map;
+        map.changes.push_back ({ 0.0, startBpm });
+        double beat = 0.0, at = originSeconds, bpm = startBpm;
+        for (const auto& [seconds, newBpm] : changes)
+        {
+            if (seconds > at)
+            {
+                beat += (seconds - at) * bpm / 60.0;
+                at = seconds;
+            }
+            map.changes.push_back ({ std::max (beat, 1.0e-6), newBpm });
+            bpm = newBpm;
+        }
+        map.normalise();
+        return map;
+    }
+
     // 拍の順に並べ、同じテンポが続くところはまとめる。最初の変化は拍 0 にする
     void normalise()
     {

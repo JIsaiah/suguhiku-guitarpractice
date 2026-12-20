@@ -126,8 +126,6 @@ NamTone::LoadResult NamTone::load (const juce::File& ampModel, const juce::File&
     std::shared_ptr<NamTone> tone (new NamTone());
     tone->sampleRate = sampleRateToUse;
     tone->maxBlockSize = juce::jmax (32, maxBlockSizeToUse);
-    tone->ampFile = ampModel;
-    tone->cabinetFile = cabinetIr;
 
     auto& d = *tone->impl;
 

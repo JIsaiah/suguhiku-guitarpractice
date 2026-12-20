@@ -175,6 +175,12 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
         updateSkipButtons();
     };
     scoreViewer.onPdfContext = [this] (double position, int repeat) { showPdfRepeatMenu (position, repeat); };
+    // PDF だけのとき: 止まっている間に PDF をスクロールしたら、そこを今の位置にする (再生はそこから。作者の指示 2026-12-20)
+    scoreViewer.onPdfSeek = [this] (double seconds)
+    {
+        if (isPdfOnly() && ! isTransportPlaying() && std::isfinite (seconds))
+            seekTo (seconds);
+    };
     youtube.onKey = [this] (const juce::String& key) { handlePageKey (key); };
     // 動画表示 (入れ替え中) で、動画を押すと再生・停止 (作者の指示)。再生ボタンと同じ (1回目はカウントダウン)
     youtube.onClicked = [this] { if (isSwapped()) perform (Command::togglePlay); grabKeyboardFocus(); };
@@ -183,6 +189,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     timeline.onSeek = [this] (double seconds) { if (sourceReady) seekTo (seconds); };
     timeline.onRightClick = [this] (double seconds) { showToneChangeMenu (seconds); };
     updateToneMarks();
+    updateBpmMarks();
 
     //==== 境目 (引っ張ると右のパネルの幅が変わる) と、隠す・出すタブ ====
     splitter.onDragStart = [this] (int) { sidePanelWidthAtDragStart = settings.getSidePanelWidth(); };
@@ -776,6 +783,7 @@ SessionScreen::~SessionScreen()
     scoreViewer.onBarClicked = nullptr;
     scoreViewer.onKey = nullptr;
     scoreViewer.onPdfContext = nullptr;
+    scoreViewer.onPdfSeek = nullptr;
     scoreViewer.onNoteEdited = nullptr;
     scoreViewer.onEditModeChanged = nullptr;
     scoreViewer.onEditContext = nullptr;
@@ -820,9 +828,33 @@ void SessionScreen::applySessionToEngine()
 
 void SessionScreen::setTransportEnabled (bool enabled)
 {
-    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton,
-                                                               &loopStartButton, &loopEndButton, &loopButton })
+    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
         button->setEnabled (enabled);
+
+    // PDF のタブ譜だけのときは、下の帯のループ (A・B・繰り返す) は使えない (作者の指示 2026-12-20)。
+    // PDF には小節が無く、A・B の位置がページのどこか分からないため。繰り返しは、PDF を右クリックして置く
+    const auto pdfOnly = isPdfOnly();
+    for (auto* button : std::initializer_list<juce::Button*> { &loopStartButton, &loopEndButton, &loopButton })
+        button->setEnabled (enabled && ! pdfOnly);
+
+    if (pdfOnly)
+    {
+        const auto hint = "PDF のタブ譜だけのときは、タブ譜を右クリックして「ここから繰り返し」「ここまで繰り返し」で繰り返しを置きます"_jp;
+        for (auto* button : std::initializer_list<juce::Button*> { &loopStartButton, &loopEndButton, &loopButton })
+            button->setTooltip (hint);
+    }
+    else
+    {
+        loopStartButton.setTooltip ("今の位置にいちばん近い小節の頭を、くり返しの始まり (A) にします"_jp);
+        loopEndButton.setTooltip ("今弾いている小節を、くり返しの最後 (B) にします。その小節の終わりまで弾いてから A に戻ります"_jp);
+        loopButton.setTooltip ({});
+        updateLoop();   // 決めてあれば「○〜○ 小節目をくり返します」
+    }
+}
+
+bool SessionScreen::isPdfOnly() const
+{
+    return session.isPdfScore() && isScoreOnly();
 }
 
 //==============================================================================
@@ -1626,9 +1658,22 @@ bool SessionScreen::isScoreOnly() const
     // 曲の長さは分からないので、再生バーは進まず、最後で止まることもない (止めるまで流れる)。
     // 読み込みが終わったかではなくファイルがあるかで決める (リード・バッキングを切り替えて読み直す間に、時計が 0 に戻らないように)
     if (session.isPdfScore())
-        return currentScoreFile().existsAsFile();
+        return currentScoreFileExists();
 
     return ! scoreViewer.getBarStartBeats().empty();
+}
+
+bool SessionScreen::currentScoreFileExists() const
+{
+    const auto path = session.currentScorePath();
+    const auto nowMs = juce::Time::getMillisecondCounterHiRes();
+    if (path != scoreExistsPath || nowMs - scoreExistsCheckedMs >= 1000.0)
+    {
+        scoreExistsPath = path;
+        scoreExistsCheckedMs = nowMs;
+        scoreExists = path.isNotEmpty() && juce::File (path).existsAsFile();
+    }
+    return scoreExists;
 }
 
 // 下の帯の「速度」は音源の速度 (作者の指示)。音源が無い PDF のセッションでは使えない
@@ -1691,13 +1736,81 @@ double SessionScreen::secondsToBeats (double seconds) const { return activeTempo
 
 void SessionScreen::updateEngineTempoMap()
 {
-    // メトロノームがタブ譜の小節に合わせて鳴るとき (タブ譜モード) だけ、テンポの変化を渡す
-    const bool use = isBarMode();
-    const auto version = use ? scoreViewer.getTempoMapVersion() : -1;
+    // メトロノームがタブ譜の小節に合わせて鳴るとき (タブ譜モード) は、タブ譜のテンポの変化を渡す。
+    // 動画モードで、再生バーに BPM の変化を置いてあれば、それを渡す (作者の指示 2026-12-20)
+    rebuildBpmTempoMap();
+    const bool bar = isBarMode();
+    const bool manual = usesBpmChanges();
+    // 番号: タブ譜は偶数、BPM の変化は奇数 (どちらの何番目を送ったか、1つの数で覚える)
+    const auto version = bar ? scoreViewer.getTempoMapVersion() * 2 : manual ? bpmTempoMapVersion * 2 + 1 : -1;
     if (version == sentTempoMapVersion)
         return;
     sentTempoMapVersion = version;
-    engine.setTempoMap (use ? scoreViewer.getTempoMap() : TempoMap {});
+    engine.setTempoMap (bar ? scoreViewer.getTempoMap() : manual ? bpmTempoMap : TempoMap {});
+}
+
+bool SessionScreen::usesBpmChanges() const
+{
+    return ! isBarMode() && ! session.bpmChanges.empty();
+}
+
+// BPM の変化 (音源の時刻) を、メトロノームの拍の位置に直す。
+// メトロノームは「起点 (拍の位置のずらし + 開始位置) からの時間」で拍を数えるので、変化の位置もそこから数えた拍にする。
+// 最初のテンポは BPM のつまみ (TempoMap は「最初のテンポ = つまみ」として、ほかのテンポを割合で変えるので、最初はつまみの値にしておく)
+void SessionScreen::rebuildBpmTempoMap()
+{
+    const auto origin = getMetronomeOffsetSeconds();
+    auto key = juce::String (session.bpm) + "/" + juce::String (origin);
+    for (const auto& c : session.bpmChanges)
+        key << "/" << c.ms << ":" << c.bpm;
+    if (key == bpmTempoMapKey)
+        return;
+    bpmTempoMapKey = key;
+    ++bpmTempoMapVersion;
+
+    std::vector<std::pair<double, double>> changes;
+    for (const auto& c : session.bpmChanges)
+        changes.push_back ({ c.ms / 1000.0, c.bpm });
+    bpmTempoMap = TempoMap::fromTimedChanges (session.bpm, origin, changes);
+}
+
+void SessionScreen::updateBpmMarks()
+{
+    std::vector<TimelineView::BpmMark> marks;
+    for (const auto& c : session.bpmChanges)
+        marks.push_back ({ c.ms / 1000.0, c.bpm });
+    timeline.setBpmMarks (std::move (marks));
+}
+
+void SessionScreen::askBpmChange (double position)
+{
+    const auto initial = session.bpmAt (juce::roundToInt (position * 1000.0));
+    auto* dialog = new AppDialog ("BPM を変える"_jp,
+                                  formatTime (position) + " から、メトロノームをこの BPM にします ("_jp
+                                      + juce::String (juce::roundToInt (Session::minBpm)) + "〜"_jp + juce::String (juce::roundToInt (Session::maxBpm)) + ")",
+                                  juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("bpm", juce::String (juce::roundToInt (initial)));
+    if (auto* editor = dialog->getTextEditor ("bpm"))
+        editor->setInputRestrictions (6, "0123456789.");
+    dialog->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("キャンセル"_jp, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create (
+        [dialog, safe = juce::Component::SafePointer (this), position] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
+        const auto bpm = dialog->getTextEditorContents ("bpm").trim().getDoubleValue();
+        if (! (bpm >= Session::minBpm && bpm <= Session::maxBpm))
+        {
+            safe->setStatus ("BPM は "_jp + juce::String (juce::roundToInt (Session::minBpm)) + "〜"_jp
+                             + juce::String (juce::roundToInt (Session::maxBpm)) + " で入れてください"_jp);
+            return;
+        }
+        Session::addBpmChange (safe->session.bpmChanges, { juce::roundToInt (position * 1000.0), bpm });
+        safe->setStatus (formatTime (position) + " から、BPM を "_jp + juce::String (bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
+                         + " にします"_jp);
+        safe->updateBpmMarks();
+    }), true);
 }
 
 void SessionScreen::updateScoreOnly (double nowMs)
@@ -1732,8 +1845,8 @@ void SessionScreen::updateScoreOnly (double nowMs)
     const auto length = getScoreLengthSeconds();
     auto position = scoreClock.getPosition (nowMs);
 
-    // A-B ループ: B まで来たら A に戻る
-    if (scoreClock.isPlaying() && session.loopEnabled && session.loopEndMs > session.loopStartMs
+    // A-B ループ: B まで来たら A に戻る (PDF だけのときは使わない。PDF の繰り返しはページの中で戻る)
+    if (scoreClock.isPlaying() && ! session.isPdfScore() && session.loopEnabled && session.loopEndMs > session.loopStartMs
         && position >= session.loopEndMs / 1000.0)
     {
         scoreClock.seek (session.loopStartMs / 1000.0, nowMs);
@@ -1960,7 +2073,8 @@ void SessionScreen::perform (Command command)
     {
         case Command::togglePlay:      togglePlay(); break;
         case Command::goToStart:       if (sourceReady) seekTo (getPlayStart()); break;   // 開始位置があれば、そこへ
-        case Command::goToEnd:         if (sourceReady) seekTo (getPlayEnd (getLength())); break;
+        // PDF だけのとき: 曲の長さが分からないので、PDF の最後のページの終わりへ (その時刻は onPdfSeek で届く)
+        case Command::goToEnd:         if (sourceReady) { if (isPdfOnly()) scoreViewer.scrollPdfToEnd(); else seekTo (getPlayEnd (getLength())); } break;
         // タブ譜モードでは小節単位、動画モード (とタブ譜がないとき) は秒単位
         case Command::rewind:          if (isBarMode()) skipBars (-1); else skip (-settings.getSkipSeconds()); break;
         case Command::fastForward:     if (isBarMode()) skipBars (1);  else skip (settings.getSkipSeconds()); break;
@@ -2046,12 +2160,12 @@ void SessionScreen::updateCountdownDisplay()
     // 数字の下は曲名。カウントダウンが終わっても音源の準備がまだなら、数字なしで「読み込み中…」(setlist-mode.md 6.5)
     const auto caption = waitingForSource ? "読み込み中…"_jp : number > 0 ? session.title : juce::String();
 
-    // メインの枠 (左の大きな枠) に今あるものの上に出す
-    const bool scoreShown = session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile();
+    // メインの枠 (左の大きな枠) に今あるものの上に出す。
+    // ファイルがあるかはディスクに聞くので、出すものがあるときだけ調べる (ふだんは 1秒に30回呼ばれるため)
     const auto target = number == 0 && caption.isEmpty() ? CountdownTarget::none
                       : isSwapped()  ? (isYouTube() ? CountdownTarget::video : CountdownTarget::native)
-                      : scoreShown   ? CountdownTarget::score
-                                     : CountdownTarget::native;
+                      : session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile() ? CountdownTarget::score
+                                                                                            : CountdownTarget::native;
 
     // WebView への命令は、表示が変わったときだけ送る
     if (number == shownCountdownNumber && target == shownCountdownTarget && caption == shownCountdownCaption)
@@ -2283,6 +2397,12 @@ void SessionScreen::setLoopPoint (bool isStart)
     if (! sourceReady)
         return;
 
+    if (isPdfOnly())   // キーで押したとき (ボタンは使えなくしてある)
+    {
+        setStatus ("PDF のタブ譜だけのときは、タブ譜を右クリックして繰り返しを置きます"_jp);
+        return;
+    }
+
     // A・B は小節の区切りに合わせる。押したタイミングのまま (ミリ秒単位) だと、
     // くり返しのつなぎ目に中途半端な間ができて、リズムを保ちにくいため
     //   A: 押した位置にいちばん近い小節の頭 (少し早めに押しても、次の小節の頭になる)
@@ -2347,7 +2467,10 @@ void SessionScreen::updateMetronomeDots (double positionBeats)
     const bool metronomeActive = metronomeOn || engine.isMetronomeSolo();
     const auto clock = engine.getBeatClock();
     const bool running = metronomeActive && clock.running && clock.seconds >= 0.0;
-    const auto beats = running ? (isBarMode() ? secondsToBeats (clock.seconds) : clock.seconds * session.bpm / 60.0) : positionBeats;
+    const auto beats = running ? (isBarMode() ? secondsToBeats (clock.seconds)
+                                  : usesBpmChanges() ? bpmTempoMap.beatsAt (clock.seconds, session.bpm)   // 再生バーの BPM の変化
+                                                     : clock.seconds * session.bpm / 60.0)
+                               : positionBeats;
 
     auto where = MusicInfo::locateBeat (beats, bars, signatures);
     if (! scoreBars)
@@ -2455,6 +2578,12 @@ int SessionScreen::barIndexAt (double seconds) const
 
 void SessionScreen::toggleLoop()
 {
+    if (isPdfOnly())
+    {
+        setStatus ("PDF のタブ譜だけのときは、タブ譜を右クリックして繰り返しを置きます"_jp);
+        return;
+    }
+
     if (session.loopEndMs <= session.loopStartMs)
     {
         setStatus ("先に A と B を設定してください"_jp);
@@ -2677,7 +2806,8 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
     const auto position = getPosition();
     const auto near = timeline.toneMarkNear (clickedSeconds);
     enum { presetBase = 100, removeId = 1, removeAllId = 2,
-           metronomeStartId = 10, metronomeClearId = 11, sourceStartId = 12, sourceEndId = 13, sourceStartClearId = 14, sourceEndClearId = 15 };
+           metronomeStartId = 10, metronomeClearId = 11, sourceStartId = 12, sourceEndId = 13, sourceStartClearId = 14, sourceEndClearId = 15,
+           bpmAddId = 20, bpmRemoveId = 21, bpmRemoveAllId = 22 };
 
     juce::PopupMenu presets;
     bool anyPreset = false;
@@ -2707,23 +2837,43 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
     if (session.sourceEndMs > 0)
         menu.addItem (sourceEndClearId, "終了位置 ("_jp + formatTime (session.sourceEndMs / 1000.0) + ") を解除"_jp);
 
-    menu.addSectionHeader ("音色の自動切り替え"_jp);
+    // 音色の自動切り替えは、リード・バッキングで別々 (作者の指示 2026-12-20)。タブ譜があれば、今のパートの名前を出す
+    menu.addSectionHeader (session.scorePath.isNotEmpty() ? "音色の自動切り替え ("_jp + partName (session.backingActive) + ")"
+                                                          : "音色の自動切り替え"_jp);
     menu.addSubMenu ("現在位置 ("_jp + formatTime (position) + ") から音色を変える"_jp, presets, sourceReady && anyPreset);
     if (! anyPreset)
         menu.addItem (0, "先に音色のプリセット 1・2・3 を作ってください"_jp, false);
     if (near >= 0)
-        menu.addItem (removeId, "この切り替え ("_jp + formatTime (session.toneChanges[(size_t) near].ms / 1000.0) + " → プリセット "_jp
-                                    + juce::String (session.toneChanges[(size_t) near].preset) + ") を消す"_jp);
-    menu.addItem (removeAllId, "音色の切り替えをすべて消す"_jp, ! session.toneChanges.empty());
+        menu.addItem (removeId, "この切り替え ("_jp + formatTime (session.currentToneChanges()[(size_t) near].ms / 1000.0) + " → プリセット "_jp
+                                    + juce::String (session.currentToneChanges()[(size_t) near].preset) + ") を消す"_jp);
+    menu.addItem (removeAllId, "音色の切り替えをすべて消す"_jp, ! session.currentToneChanges().empty());
+
+    // BPM の変化 (作者の指示 2026-12-20): 動画モードのメトロノームだけ。タブ譜モードはタブ譜のテンポに合わせる
+    const auto nearBpm = timeline.bpmMarkNear (clickedSeconds);
+    menu.addSectionHeader ("BPM の変化"_jp);
+    menu.addItem (bpmAddId, "現在位置 ("_jp + here + ") から BPM を変える…"_jp, sourceReady && ! isBarMode());
+    if (isBarMode())
+        menu.addItem (0, "タブ譜モードでは、タブ譜のテンポに合わせて鳴ります"_jp, false);
+    if (nearBpm >= 0)
+        menu.addItem (bpmRemoveId, "この BPM の変化 ("_jp + formatTime (session.bpmChanges[(size_t) nearBpm].ms / 1000.0) + " → "
+                                       + juce::String (juce::roundToInt (session.bpmChanges[(size_t) nearBpm].bpm)) + ") を消す"_jp);
+    menu.addItem (bpmRemoveAllId, "BPM の変化をすべて消す"_jp, ! session.bpmChanges.empty());
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
-                        [safe = juce::Component::SafePointer (this), position, near] (int result)
+                        [safe = juce::Component::SafePointer (this), position, near, nearBpm, backing = session.backingActive] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
 
         switch (result)
         {
+            case bpmAddId:           safe->askBpmChange (position); return;
+            case bpmRemoveId:
+                if (juce::isPositiveAndBelow (nearBpm, (int) safe->session.bpmChanges.size()))
+                    safe->session.bpmChanges.erase (safe->session.bpmChanges.begin() + nearBpm);
+                safe->updateBpmMarks();
+                return;
+            case bpmRemoveAllId:     safe->session.bpmChanges.clear(); safe->updateBpmMarks(); return;
             case metronomeStartId:   safe->setMetronomeStartHere (position); return;
             case metronomeClearId:   safe->clearMetronomeStart(); return;
             case sourceStartId:      safe->setSourceRangeHere (true, position); return;
@@ -2733,7 +2883,8 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
             default: break;
         }
 
-        auto& changes = safe->session.toneChanges;
+        // メニューを出したときのパートの切り替え (出している間にパートを変えても、そちらに足さない)
+        auto& changes = backing ? safe->session.backingToneChanges : safe->session.toneChanges;
         if (result > presetBase)
         {
             const auto preset = result - presetBase;
@@ -2757,7 +2908,7 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
 void SessionScreen::updateToneMarks()
 {
     std::vector<TimelineView::ToneMark> marks;
-    for (const auto& c : session.toneChanges)
+    for (const auto& c : session.currentToneChanges())
         marks.push_back ({ c.ms / 1000.0, c.preset });
     timeline.setToneMarks (std::move (marks));
 }
@@ -2765,10 +2916,10 @@ void SessionScreen::updateToneMarks()
 void SessionScreen::applyToneChanges (double position, bool playing)
 {
     // 再生中だけ切り替える。止まっている間に動かした分は、再生を始めたときに当てる
-    if (session.toneChanges.empty() || ! playing)
+    if (session.currentToneChanges().empty() || ! playing)
         return;
 
-    const auto index = Session::toneChangeAt (session.toneChanges, juce::roundToInt (position * 1000.0));
+    const auto index = Session::toneChangeAt (session.currentToneChanges(), juce::roundToInt (position * 1000.0));
     if (index == lastToneChangeIndex)
         return;   // 同じ区間 (途中で手でプリセットを押したら、次の切り替えまではそのまま)
 
@@ -2776,7 +2927,7 @@ void SessionScreen::applyToneChanges (double position, bool playing)
     if (index < 0)
         return;   // 最初の切り替えより前
 
-    const auto preset = session.toneChanges[(size_t) index].preset;
+    const auto preset = session.currentToneChanges()[(size_t) index].preset;
     if (preset == currentPartPresetValue() || session.toneSlots[(size_t) preset - 1].isEmpty())
         return;
 
@@ -3198,6 +3349,9 @@ void SessionScreen::switchPart (bool backing, bool fromUser)
     if (fromUser && ! wasDirty && writeToDisk())
         markSaved();
 
+    // 音色の自動切り替えはパートごと (作者の指示 2026-12-20): 次のタイマーで、新しいパートの切り替えを当て直す
+    lastToneChangeIndex = -2;
+
     updatePartButtons();
     updatePresetButtons();
 }
@@ -3219,6 +3373,7 @@ void SessionScreen::sendTabTracks()
 void SessionScreen::updatePartButtons()
 {
     sendTabTracks();
+    updateToneMarks();   // 再生バーの音色の切り替えの印は、今のパートのもの
 
     // ミキサーのタブ譜の行 (リード・バッキング) は、そのトラックがあるときだけ出す
     if ((hasLeadTab() || hasBackingTab()) != tabRowsShown)
@@ -4231,7 +4386,8 @@ void SessionScreen::timerCallback()
     // 小節・拍 (一定テンポ + ずらし。設計書 3.1)。動画モードでメトロノームの開始位置があれば、そこが 1小節目
     updateEngineTempoMap();
     const auto beats = isBarMode() ? secondsToBeats (position - getMetronomeOffsetSeconds())   // テンポの変化に合わせる
-                                   : (position - getMetronomeOffsetSeconds()) * session.bpm / 60.0;
+                     : usesBpmChanges() ? bpmTempoMap.beatsAt (position - getMetronomeOffsetSeconds(), session.bpm)   // 再生バーの BPM の変化
+                                        : (position - getMetronomeOffsetSeconds()) * session.bpm / 60.0;
     const auto beatsPerBar = usesScoreBars() ? 4 : juce::jmax (1, session.meterNumerator);   // 手で決めた拍子 (.gp が無いとき)
     const auto bar = beats >= 0.0 ? (int) std::floor (beats / beatsPerBar) + 1 : 0;
     const auto beat = beats >= 0.0 ? (int) std::floor (beats) % beatsPerBar + 1 : 0;
@@ -4310,12 +4466,11 @@ void SessionScreen::lookAndFeelChanged()
     repaint();
 }
 
-// YouTube の動画のまわり (16:9 の枠の外) の色 (作者の指示 2026-12-16): ダークのテーマ (真っ黒も) は真っ黒、ライトは薄いグレー (背景の色)
+// YouTube の動画のまわり (16:9 の枠の外) の色: どのテーマでも真っ黒 (作者の指示 2026-12-20。前はライトだけ薄いグレー)。
+// 案内の文字 (読み込めないときなど) は、黒の上で読める明るいグレー
 void SessionScreen::applyVideoBackground()
 {
-    const auto& p = theme.getPalette();
-    const bool dark = p.background.getPerceivedBrightness() < 0.5f;
-    youtube.setBackground (dark ? juce::Colours::black : p.background, p.textMuted);
+    youtube.setBackground (juce::Colours::black, juce::Colour (0xff9a9fa6));
 }
 
 void SessionScreen::toggleSidePanel()

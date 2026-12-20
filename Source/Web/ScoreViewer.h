@@ -51,13 +51,12 @@ public:
     void showCountdown (int number, const juce::String& caption = {});
 
     // PDF のタブ譜: 画面1つ分を何小節で流すか (流れる速さ)
-    void setPdfSpeedPercent (int percent);   // PDF のタブ譜の流れる速さ (100% = 画面1つ分を 12 小節で)
+    void setPdfSpeedPercent (int percent);
+    void scrollPdfToEnd();   // PDF の最後のページの終わりへ (止まっているとき)。その時刻は onPdfSeek で届く   // PDF のタブ譜の流れる速さ (100% = 画面1つ分を 12 小節で)
     // PDF のタブ譜の繰り返し ([{start, end, count}] の並び) と、「ここから繰り返し」だけ置いた始め (-1 = なし)
     void setPdfRepeats (const juce::var& repeats, double pendingStart);
 
-    bool hasScore() const noexcept { return scoreFile.existsAsFile(); }
     bool isRendered() const noexcept { return rendered; }   // 今のタブ譜を描き終えたか (練習画面の「読み込み中…」を消すのに使う)
-    double getScoreTempo() const noexcept { return scoreTempo; }
 
     // 各小節が曲の頭から何拍目 (4分音符の数) で始まるか。タブ譜がなければ空。
     // 「小節」は **演奏する順** に並ぶ (繰り返し記号・1番かっこ 2番かっこを展開したもの。作者の指示)。
@@ -83,6 +82,8 @@ public:
     std::function<void (double barStartBeats)> onBarClicked;   // 小節をクリックした (その小節が曲の頭から何拍目で始まるか)
     std::function<void (const juce::String& key)> onKey;      // タブ譜の上で押されたキー ("Space"、"ArrowLeft" など)
     std::function<void (double position, int repeat)> onPdfContext;   // PDF の右クリック (場所と、そこを含む繰り返しの番号。-1 = なし)
+    // PDF: 止まっているときに自分でスクロールした (か「最後へ」で動いた)。読んでいる線の場所の時刻 (秒)
+    std::function<void (double seconds)> onPdfSeek;
 
     // タブ譜の編集 (作者の指示。.gp だけ): ページで音のフレットを変えた・編集モードに入った/終わった
     std::function<void (const GpScoreEdit::NoteEdit& edit)> onNoteEdited;

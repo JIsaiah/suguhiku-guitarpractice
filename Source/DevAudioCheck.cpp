@@ -549,7 +549,7 @@ namespace
             const auto args = juce::JUCEApplicationBase::getCommandLineParameters();
             numSlots = args.contains ("--slots") ? juce::jlimit (1, AudioEngine::numPluginSlots, argumentAfter (args, "--slots").getIntValue())
                                                  : AudioEngine::numPluginSlots;
-            const juce::File second (args.contains ("--second") ? argumentAfter (args, "--second") : vst3.getFullPathName());
+            const juce::File second (getSecondFile());
             for (int slot = 0; slot < numSlots; ++slot)
                 engine.loadPluginToneAsync (slot, slot == 0 ? vst3 : second, {}, [this, slot] (bool ok, const juce::String& error)
                 {
@@ -573,6 +573,13 @@ namespace
         {
             log << "[" << juce::String ((juce::Time::getMillisecondCounterHiRes() - startMs) / 1000.0, 2) << "s] " << line << "\n";
             folder.getChildFile ("plugin-slots.txt").replaceWithText (log);
+        }
+
+        // 2つ目以降のスロットのプラグイン (--second が無ければ、1つ目と同じ)
+        juce::String getSecondFile() const
+        {
+            const auto args = juce::JUCEApplicationBase::getCommandLineParameters();
+            return args.contains ("--second") ? argumentAfter (args, "--second") : vst3File.getFullPathName();
         }
 
         // それぞれのスロットのプラグインに、1秒分の音 (440Hz) を通す (オーディオスレッドの代わりにここで呼ぶ)
@@ -643,13 +650,43 @@ namespace
                 return;
             }
 
-            if (engine.getNumRetired() > 0 && tick < 15)
+            if (phase == 5)
             {
-                write ("  waiting (retired: " + juce::String (engine.getNumRetired()) + ")");
+                // 外したプラグインは予備に残っているはず。同じものをもう一度頼むと、作らずに使い回す (速い)
+                write ("spares after clear: " + juce::String (engine.getNumSparePlugins()) + ". reload slots 2 and 3");
+                const juce::File second (getSecondFile());
+                const auto requestedMs = juce::Time::getMillisecondCounterHiRes();
+                for (int slot = 1; slot < numSlots; ++slot)
+                    engine.loadPluginToneAsync (slot, second, {}, [this, slot, requestedMs] (bool ok, const juce::String& error)
+                    {
+                        write ("slot " + juce::String (slot + 1) + " reload: " + (ok ? juce::String ("ok") : error) + " in "
+                               + juce::String (juce::Time::getMillisecondCounterHiRes() - requestedMs, 1) + " ms");
+                    });
+                phase = 6;
                 return;
             }
 
-            write ("finished without crash (retired: " + juce::String (engine.getNumRetired()) + ")");
+            if (phase == 6)
+            {
+                write ("spares after reload: " + juce::String (engine.getNumSparePlugins()));
+                processAll();
+                engine.clearPluginTone (1);
+                engine.clearPluginTone (2);
+                phase = 7;
+                tick = 0;
+                return;
+            }
+
+            // 予備は 5 秒たつと消す側に回り、オーディオが使い終わっていれば消える
+            if ((engine.getNumRetired() > 0 || engine.getNumSparePlugins() > 0) && tick < 20)
+            {
+                write ("  waiting (spares: " + juce::String (engine.getNumSparePlugins())
+                       + ", retired: " + juce::String (engine.getNumRetired()) + ")");
+                return;
+            }
+
+            write ("finished without crash (spares: " + juce::String (engine.getNumSparePlugins())
+                   + ", retired: " + juce::String (engine.getNumRetired()) + ")");
             stopTimer();
             if (onFinished != nullptr)
                 onFinished();

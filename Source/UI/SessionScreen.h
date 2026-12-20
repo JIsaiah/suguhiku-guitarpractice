@@ -182,6 +182,7 @@ private:
     //==== タブ譜だけで再生する (音源が無いとき。作者の指示) ====
     // 音源の代わりに ScoreClock を再生位置にする。タブ譜の針・タブ譜の音 (MIDI)・メトロノームが付いてくる
     bool isScoreOnly() const;
+    bool isPdfOnly() const;   // 音源が無く、PDF のタブ譜だけ (下の帯のループは使えない。再生は PDF のスクロールの位置から)
     double clampToLength (double seconds) const;   // 0〜曲の長さに収める (長さが分からない PDF だけのときは 0 以上だけ)            // 音源が無く、タブ譜を読み込んである
     double getScoreLengthSeconds() const;   // タブ譜の終わりの位置 (秒。ずらしを含む)
     void updateScoreOnly (double nowMs);   // タイマーから: 始まり・終わり・ループ・メトロノームの時計
@@ -240,6 +241,11 @@ private:
     void chooseParts (bool required);
     void switchPart (bool backing, bool fromUser);
     juce::File currentScoreFile() const { return juce::File (session.currentScorePath()); }   // 今表示するタブ譜
+    // 今のタブ譜のファイルがあるか。ディスクに聞くのは1秒に1回まで (再生位置を読むたびに呼ばれるため)。パスが変われば聞き直す
+    bool currentScoreFileExists() const;
+    mutable juce::String scoreExistsPath;
+    mutable bool scoreExists = false;
+    mutable double scoreExistsCheckedMs = 0.0;
     void choosePdfPart (bool backing);        // PDF のリード・バッキングの PDF を選ぶ
     void showPdfPartMenu (bool backing);
     void showPartMenu (bool backing);         // リード・バッキングの右クリック: 名前を変更・トラックを選ぶ
@@ -451,6 +457,14 @@ private:
     // 再生中にその位置に来たら (移動したときも、その位置で効いているものに) 切り替える。再生バーに「↓番号」を出す
     void showToneChangeMenu (double clickedSeconds);
     void updateToneMarks();
+    // BPM の変化 (作者の指示 2026-12-20)。動画モードで、BPM の変化があるときだけ使う
+    bool usesBpmChanges() const;
+    void updateBpmMarks();
+    void askBpmChange (double position);   // 現在位置から BPM を変える (BPM を入れてもらう)
+    void rebuildBpmTempoMap();             // BPM の変化から、メトロノームの拍の数え方 (TempoMap) を作り直す (変わったときだけ)
+    TempoMap bpmTempoMap;                  // BPM の変化を拍の位置に直したもの (メトロノームの起点から数える)
+    juce::String bpmTempoMapKey;           // 作ったときの BPM・起点・変化 (変わったか見る)
+    int bpmTempoMapVersion = 0;
     void applyToneChanges (double position, bool playing);   // タイマーから
     int lastToneChangeIndex = -1;   // 最後に当てた切り替え (session.toneChanges の番号)
     // 自動の切り替えで変わった音色・プリセットは保存しない (作者の指示)。最初に自動で切り替える前の、

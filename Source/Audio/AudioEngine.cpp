@@ -3,6 +3,7 @@
 #include "SourceLimits.h"
 #include "../AppLog.h"
 #include "../Text.h"
+#include "../TimingLog.h"
 
 struct AudioEngine::LoadedAudio
 {
@@ -55,6 +56,7 @@ AudioEngine::~AudioEngine()
         slot.current.store (nullptr);
         slot.owned.reset();
     }
+    sparePlugins.clear();
     retired.clear();
 }
 
@@ -156,11 +158,6 @@ void AudioEngine::loadNamSlotAsync (NamSlot& slot, const juce::File& ampModel, c
     });
 }
 
-void AudioEngine::clearNamTone()
-{
-    loadNamToneAsync ({}, {}, nullptr);
-}
-
 //==============================================================================
 // VST3 プラグインの音色
 void AudioEngine::loadPluginToneAsync (int slotIndex, const juce::File& vst3File, const juce::MemoryBlock& state, LoadCallback onDone)
@@ -218,11 +215,29 @@ void AudioEngine::loadPluginToneAsync (int slotIndex, const juce::File& vst3File
         }
     }
 
-    // このスロットの今のプラグインを外し (今のスロットなら編集画面も消してもらう)、消し終えてから新しいものを作る
+    // このスロットの今のプラグインを外し (今のスロットなら編集画面も消してもらう。外したものは予備に回る)、
+    // 次のメッセージで読み込みを始める。セッションを開くときは、続けて全部のスロットが頼まれるので、
+    // 全部のスロットの古いプラグインが予備に回ってから、どれを使い回せるか決められる
     slot.loading = true;
     installPluginTone (slotIndex, nullptr);
     pendingPluginLoads.push_back ({ slotIndex, vst3File, state, std::move (onDone), generation });
-    startPendingPluginLoad();
+    schedulePendingPluginLoad();
+}
+
+void AudioEngine::schedulePendingPluginLoad (int delayMs)
+{
+    if (pluginLoadScheduled)
+        return;
+
+    pluginLoadScheduled = true;
+    juce::Timer::callAfterDelay (delayMs, [weakThis = juce::WeakReference<AudioEngine> (this)]
+    {
+        if (auto* self = weakThis.get())
+        {
+            self->pluginLoadScheduled = false;
+            self->startPendingPluginLoad();
+        }
+    });
 }
 
 PluginTone* AudioEngine::getPluginTone (int slot) const noexcept
@@ -249,73 +264,127 @@ void AudioEngine::setActivePluginSlot (int slot)
         onPluginToneChanged();
 }
 
-bool AudioEngine::hasRetiredPlugin() const
+bool AudioEngine::isRetiringPlugin (const juce::File& vst3File) const
 {
-    return std::any_of (retired.begin(), retired.end(), [] (const RetiredSource& r) { return r.isPlugin; });
+    return std::any_of (retired.begin(), retired.end(),
+                        [&vst3File] (const RetiredSource& r) { return r.isPlugin && r.pluginFile == vst3File; });
+}
+
+void AudioEngine::expireSparePlugins (bool all)
+{
+    const auto nowMs = juce::Time::getMillisecondCounter();
+    for (auto it = sparePlugins.begin(); it != sparePlugins.end();)
+    {
+        if (all || (int) (nowMs - it->expiresAtMs) >= 0)
+        {
+            // 消す側に回す (オーディオスレッドが使い終わっていれば、次のタイマーで消える)
+            const auto file = it->tone->getFile();
+            retired.push_back ({ std::move (it->tone), it->callbackCountAtDetach, 0, true, file });
+            it = sparePlugins.erase (it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
 }
 
 void AudioEngine::startPendingPluginLoad()
 {
-    // 1つずつ作る。古いプラグインが残っている間 (消している最中) も作らない (timerCallback で、また呼ぶ)
-    if (pendingPluginLoads.empty() || pluginCreating || hasRetiredPlugin())
-        return;
-
-    // 同時に2つ作ると落ちるプラグイン: ほかのスロットにあれば、先に外し、消え終わるのを待ってから作る
-    // (作る直前に確かめる。頼まれたときには、まだできあがっていないことがあるため)
-    if (const auto& next = pendingPluginLoads.front(); PluginLocator::isSingleInstance (next.file))
+    // 1つずつ作る (作っている間は、終わってから次へ)
+    while (! pendingPluginLoads.empty() && ! pluginCreating)
     {
-        bool removed = false;
-        for (int other = 0; other < numPluginSlots; ++other)
+        const auto file = pendingPluginLoads.front().file;
+        const auto nextSlot = pendingPluginLoads.front().slot;
+
+        // 同時に2つ作ると落ちるプラグイン: ほかのスロットにあれば外す。外したものは予備に回り、すぐ下で使い回す
+        // (作る直前に確かめる。頼まれたときには、まだできあがっていないことがあるため)
+        if (PluginLocator::isSingleInstance (file))
+            for (int other = 0; other < numPluginSlots; ++other)
+                if (auto& o = pluginSlots[(size_t) other]; other != nextSlot && o.owned != nullptr && o.owned->getFile() == file)
+                    installPluginTone (other, nullptr);
+
+        // 1. 同じプラグインの予備があれば、作らずに使い回す (状態を入れるだけ)
+        const auto spare = std::find_if (sparePlugins.begin(), sparePlugins.end(),
+                                         [&file] (const SparePlugin& s) { return s.tone->getFile() == file; });
+        if (spare != sparePlugins.end())
         {
-            auto& o = pluginSlots[(size_t) other];
-            if (other != next.slot && o.owned != nullptr && o.owned->getFile() == next.file)
+            // 外した直後は、オーディオスレッドがまだ使っている途中かもしれない。コールバックが2回進むのを少し待つ
+            auto* device = deviceManager.getCurrentAudioDevice();
+            const bool deviceRunning = device != nullptr && device->isPlaying();
+            if (deviceRunning && callbackCount.load() <= spare->callbackCountAtDetach + 1)
             {
-                installPluginTone (other, nullptr);
-                removed = true;
+                schedulePendingPluginLoad (5);
+                return;
             }
+
+            auto reused = std::move (spare->tone);
+            sparePlugins.erase (spare);
+            auto load = std::move (pendingPluginLoads.front());
+            pendingPluginLoads.erase (pendingPluginLoads.begin());
+
+            const auto scanStart = TimingLog::now();
+            if (load.state.getSize() > 0)
+                reused->getInstance().setStateInformation (load.state.getData(), (int) load.state.getSize());
+            TimingLog::mark ("VST: 予備を使い回す (状態を入れる)"_jp, scanStart);
+            AppLog::write ("プラグインを使い回す: "_jp + load.file.getFileName() + " (スロット "_jp + juce::String (load.slot + 1) + ")");
+
+            pluginSlots[(size_t) load.slot].loading = false;
+            installPluginTone (load.slot, reused);   // サンプルレートなどが違えば、updatePluginPreparation が準備し直す
+            if (load.onDone != nullptr)
+                load.onDone (true, {});
+            continue;
         }
-        if (removed)
-            return;   // timerCallback で、消え終わってから、また呼ばれる
-    }
 
-    auto load = std::move (pendingPluginLoads.front());
-    pendingPluginLoads.erase (pendingPluginLoads.begin());
-
-    const auto slotIndex = load.slot;
-    const auto generation = load.generation;
-    auto onDone = std::move (load.onDone);
-    juce::WeakReference<AudioEngine> weakThis (this);
-    AppLog::write ("プラグインを読み込む: "_jp + load.file.getFileName() + " (スロット "_jp + juce::String (slotIndex + 1) + ")");
-    pluginCreating = true;
-
-    PluginTone::createAsync (pluginFormats, load.file, load.state,
-                             deviceSampleRate.load(), deviceBufferSize.load(),
-                             [weakThis, slotIndex, generation, onDone] (std::shared_ptr<PluginTone> tone, const juce::String& error)
-    {
-        auto* self = weakThis.get();
-        if (self == nullptr)
+        // 2. 同じプラグインをまだ消している最中なら、消え終わってから作る (timerCallback で、また呼ぶ)。
+        //    同じ DLL を、消している途中で作り直さないため。ほかのプラグインは待たずに作る
+        if (isRetiringPlugin (file))
             return;
 
-        self->pluginCreating = false;
-        auto& slot = self->pluginSlots[(size_t) slotIndex];
-        if (generation != slot.generation)
+        // 3. 新しく作る
+        auto load = std::move (pendingPluginLoads.front());
+        pendingPluginLoads.erase (pendingPluginLoads.begin());
+
+        const auto slotIndex = load.slot;
+        const auto generation = load.generation;
+        auto onDone = std::move (load.onDone);
+        juce::WeakReference<AudioEngine> weakThis (this);
+        AppLog::write ("プラグインを読み込む: "_jp + load.file.getFileName() + " (スロット "_jp + juce::String (slotIndex + 1) + ")");
+        pluginCreating = true;
+
+        PluginTone::createAsync (pluginFormats, load.file, load.state,
+                                 deviceSampleRate.load(), deviceBufferSize.load(),
+                                 [weakThis, slotIndex, generation, onDone] (std::shared_ptr<PluginTone> tone, const juce::String& error)
         {
-            // 後から別のプラグインが選ばれた (できたものはここで消える: メッセージスレッド)
-            juce::MessageManager::callAsync ([weakThis] { if (auto* s = weakThis.get()) s->startPendingPluginLoad(); });
-            return;
-        }
+            auto* self = weakThis.get();
+            if (self == nullptr)
+                return;
 
-        AppLog::write (tone != nullptr ? "プラグインを読み込んだ"_jp : "プラグインを読み込めなかった: "_jp + error);
-        slot.loading = false;
+            self->pluginCreating = false;
+            auto& slot = self->pluginSlots[(size_t) slotIndex];
+            if (generation != slot.generation)
+            {
+                // 後から別のプラグインが選ばれた。できたものは予備にしておく (ほかのスロットで使い回せるかもしれない)。
+                // まだオーディオスレッドに渡していないので、すぐに使ってよい
+                if (tone != nullptr)
+                    self->sparePlugins.push_back ({ tone, 0, juce::Time::getMillisecondCounter() + sparePluginKeepMs });
+                self->schedulePendingPluginLoad();
+                return;
+            }
 
-        if (tone != nullptr)
-            self->installPluginTone (slotIndex, tone);
+            AppLog::write (tone != nullptr ? "プラグインを読み込んだ"_jp : "プラグインを読み込めなかった: "_jp + error);
+            slot.loading = false;
 
-        if (onDone != nullptr)
-            onDone (tone != nullptr, error);
+            if (tone != nullptr)
+                self->installPluginTone (slotIndex, tone);
 
-        self->startPendingPluginLoad();   // 待っている次のスロット
-    });
+            if (onDone != nullptr)
+                onDone (tone != nullptr, error);
+
+            self->startPendingPluginLoad();   // 待っている次のスロット
+        });
+        return;
+    }
 }
 
 void AudioEngine::setTempoMap (const TempoMap& map)
@@ -342,11 +411,12 @@ void AudioEngine::installPluginTone (int slotIndex, std::shared_ptr<PluginTone> 
     if (isActive && slot.owned != nullptr && onPluginToneAboutToReplace != nullptr)
         onPluginToneAboutToReplace();
 
-    // 古いものは、オーディオスレッドが使い終わってから解放する (音源・NAM と同じ)
-    // プラグインは、編集画面を消してから少し (1秒) 待って消す。編集画面を消したあとに、
-    // プラグイン自身の後片付けのメッセージが届くことがあるため
+    // 古いものは、すぐには消さずに予備にしておく (sparePluginKeepMs のあいだ)。同じプラグインがほかのスロットで要れば、
+    // 作り直さずに使い回す。要らなければ、時間が過ぎてから消す側 (retired) に回す。
+    // (前は 1 秒待って消していた: 編集画面を消したあとに、プラグイン自身の後片付けのメッセージが届くことがあるため。
+    //  予備は 5 秒残すので、それより長く待ってから消すことになる)
     if (slot.owned != nullptr)
-        retired.push_back ({ slot.owned, callbackCount.load(), juce::Time::getMillisecondCounter() + 1000, true });
+        sparePlugins.push_back ({ slot.owned, callbackCount.load(), juce::Time::getMillisecondCounter() + sparePluginKeepMs });
 
     slot.owned = std::move (newTone);
     slot.detachedAtCallback = -1;
@@ -404,7 +474,6 @@ void AudioEngine::installNamTone (NamSlot& slot, std::shared_ptr<NamTone> newTon
 }
 
 AudioEngine::NamToneInfo AudioEngine::getNamToneInfo() const   { return getNamSlotInfo (userNam); }
-AudioEngine::NamToneInfo AudioEngine::getDriveToneInfo() const { return getNamSlotInfo (driveNam); }
 
 AudioEngine::NamToneInfo AudioEngine::getNamSlotInfo (const NamSlot& slot) const
 {
@@ -523,6 +592,8 @@ void AudioEngine::timerCallback()
     const auto now = callbackCount.load();
     auto* device = deviceManager.getCurrentAudioDevice();
     const bool deviceRunning = device != nullptr && device->isPlaying();
+
+    expireSparePlugins (false);   // 使い回されなかった予備のプラグインを、消す側に回す
 
     const auto nowMs = juce::Time::getMillisecondCounter();
     retired.erase (std::remove_if (retired.begin(), retired.end(),

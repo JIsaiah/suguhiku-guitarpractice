@@ -98,7 +98,6 @@ public:
     // アンプのモデル (.nam) とキャビネットの IR (.wav) を、ワーカースレッドで読み込んでから差し替える。
     // どちらかが空でもよい。両方空なら、NAM の音色を外す
     void loadNamToneAsync (const juce::File& ampModel, const juce::File& cabinetIr, LoadCallback onDone);
-    void clearNamTone();
 
     // 「歪み」の音色: アプリに同梱した NAM のモデルと IR (作者の指示)。「NAM」のボタンの音色とは別に持つので、
     // 歪みと NAM を切り替えても読み込み直さない。同じファイルを読み込み済み (読み込み中) なら何もしない
@@ -113,17 +112,19 @@ public:
         double modelSampleRate = 0.0;     // モデルを作ったときのサンプルレート (分からなければ 0)
     };
     NamToneInfo getNamToneInfo() const;
-    NamToneInfo getDriveToneInfo() const;
 
     //==== VST3 プラグインの音色 (TONE3000 など。メッセージスレッドから呼ぶ) ====
     // プラグインを非同期で作り、準備ができたら差し替える。vst3File が空なら外す。
     // 差し替える前に onAboutToReplace が呼ばれる: 画面は、そこで今のプラグインの編集画面を消すこと
     // (編集画面はプラグインより先に消す必要がある)
     //
-    // プラグインは **同時に1つだけ** 持つ。新しいものを作る前に、今のものを外して消し終えてから作る。
+    // 作るのは1つずつ (VST3 はメッセージスレッドで作るので、作っている間は画面が止まる)。
+    // 同じ .vst3 を、消している最中には作らない (消え終わってから作る)。ほかのプラグインは待たずに作る。
     // Archetype Misha Mansoor X は、2つ目を作ったり、2つ目の画面を開いたりすると、1つ目が残っている間は落ちる
-    // (クラッシュダンプと --plugin-window-test で確認)。
-    // 同じファイルで、保存した状態があるときは、作り直さずに状態だけ戻す (セットリストで同じプラグインの曲が続くとき)
+    // (クラッシュダンプと --plugin-window-test で確認。PluginLocator::isSingleInstance)。これは1つだけ作って使い回す。
+    // 同じスロットに同じファイルなら、作り直さずに状態だけ戻す (セットリストで同じプラグインの曲が続くとき)。
+    // スロットから外したプラグインは、少しのあいだ予備 (sparePlugins) に取っておき、ほかのスロットで同じ .vst3 が
+    // 要れば使い回す (セッションを切り替えて、同じプラグインがプリセットの別の番号に移るときなど)
     //
     // 複数のプリセット (作者の指示: 1・2・3 に別々のプラグイン): プラグインの入れ物 (スロット) を3つ持ち、
     // 全部を読み込んでおいて、鳴らすものを切り替える (setActivePluginSlot)。切り替えは、プラグインを作り直さないので速く、
@@ -151,6 +152,7 @@ public:
         audioDeviceIOCallbackWithContext (nullptr, 0, outputs, numOutputs, numSamples, {});
     }
    #endif
+    int getNumSparePlugins() const noexcept { return (int) sparePlugins.size(); }   // 確認用: 使い回せるように取ってあるプラグイン
     int getNumRetired() const noexcept { return (int) retired.size(); }   // 確認用: まだ消していない古いもの (音源・NAM・プラグイン)
     std::function<void()> onPluginToneAboutToReplace;
     std::function<void()> onPluginToneChanged;   // 差し替えた後 (画面は編集画面を作り直す)
@@ -190,6 +192,7 @@ private:
         juce::uint64 callbackCountAtRetire;
         juce::uint32 keepUntilMs = 0;   // この時刻 (Time::getMillisecondCounter) までは消さない
         bool isPlugin = false;
+        juce::File pluginFile;          // プラグインなら、その .vst3 (同じプラグインを作るときは、消え終わるのを待つ)
     };
 
     // AudioIODeviceCallback
@@ -220,8 +223,10 @@ private:
     void reloadNamSlotIfDeviceChanged (NamSlot& slot);
     bool processNam (const NamSlot& slot, float* buffer, int numSamples) noexcept;   // 鳴らせたら true
     void installPluginTone (int slot, std::shared_ptr<PluginTone> newTone);
-    void startPendingPluginLoad();    // 古いプラグインを消し終えていれば、待っている読み込みを (1つずつ) 始める
-    bool hasRetiredPlugin() const;
+    void startPendingPluginLoad();    // 待っている読み込みを (1つずつ) 始める。予備にあれば使い回し、無ければ作る
+    void schedulePendingPluginLoad (int delayMs = 0);   // startPendingPluginLoad を後で呼ぶ (続けて頼まれた分をまとめてから)
+    bool isRetiringPlugin (const juce::File& vst3File) const;   // 同じプラグインを、まだ消している最中か
+    void expireSparePlugins (bool all);   // 予備のプラグインのうち、時間が過ぎたもの (all なら全部) を消す側に回す
     void updatePluginPreparation();   // デバイスの設定が変わったら、プラグインを準備し直す
     void processPlugins (float* buffer, int numSamples) noexcept;   // 今のスロットのプラグイン (切り替えの直後は前のものとつなぐ)
     void processGuitar (const float* input, int numSamples, int toneType) noexcept;
@@ -265,6 +270,21 @@ private:
     };
     std::vector<PendingPluginLoad> pendingPluginLoads;
     bool pluginCreating = false;   // 今、1つ作っている
+    bool pluginLoadScheduled = false;   // startPendingPluginLoad を呼ぶ予定がある (二重に予約しない)
+
+    // 予備のプラグイン: スロットから外したプラグインを、すぐには消さずに少しのあいだ取っておく。
+    // 同じ .vst3 がどこかのスロットで要るときは、作り直さず (DLL の読み込み・初期化なしで) 状態だけ入れて使い回す。
+    // セッションやセットリストの曲を切り替えて、同じプラグインがプリセットの別の番号に移るときなどに速い。
+    // オーディオスレッドからは外してあるが、外した直後はまだ使っている途中かもしれないので、
+    // コールバックが2回進んでから使う (retired と同じ考え方)
+    struct SparePlugin
+    {
+        std::shared_ptr<PluginTone> tone;
+        juce::uint64 callbackCountAtDetach = 0;
+        juce::uint32 expiresAtMs = 0;   // この時刻を過ぎたら消す側 (retired) に回す
+    };
+    std::vector<SparePlugin> sparePlugins;
+    static constexpr juce::uint32 sparePluginKeepMs = 5000;
 
     // オーディオスレッドだけが使う: 切り替えのつなぎ (前のスロットの音を、だんだん小さくする)
     int audioPluginSlot = 0, fadeFromSlot = -1, fadeSamplesLeft = 0;

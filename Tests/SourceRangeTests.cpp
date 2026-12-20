@@ -52,6 +52,30 @@ public:
             expectEquals (loaded.toneChanges[1].preset, 3);
         }
 
+        beginTest ("Tone changes are kept separately for lead and backing");
+        {
+            Session s;
+            Session::addToneChange (s.toneChanges, { 10000, 1 });
+            Session::addToneChange (s.backingToneChanges, { 20000, 2 });
+            Session::addToneChange (s.backingToneChanges, { 40000, 3 });
+
+            expectEquals ((int) s.currentToneChanges().size(), 1);   // リード
+            s.backingActive = true;
+            expectEquals ((int) s.currentToneChanges().size(), 2);   // バッキング
+
+            const auto loaded = Session::fromVar (s.toVar());
+            expectEquals ((int) loaded.toneChanges.size(), 1);
+            expectEquals ((int) loaded.backingToneChanges.size(), 2);
+            expectEquals (loaded.backingToneChanges[1].preset, 3);
+
+            // 前の版のファイル (tone_changes だけ) は、リードに入る
+            auto old = s.toVar();
+            old.getDynamicObject()->removeProperty ("backing_tone_changes");
+            const auto fromOld = Session::fromVar (old);
+            expectEquals ((int) fromOld.toneChanges.size(), 1);
+            expect (fromOld.backingToneChanges.empty());
+        }
+
         beginTest ("A setlist entry keeps its own start/end, separate from the session");
         {
             Session stored;

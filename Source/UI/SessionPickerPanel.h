@@ -17,7 +17,6 @@ public:
     // 一覧と、追加先のセットリストの名前・各セッションが入っている回数
     void setSessions (std::vector<SessionStore::Entry> sessions);
     void setTarget (const juce::String& setlistName, std::function<int (const juce::String& sessionId)> countInSetlist);
-    void refreshCounts() { listBox.repaint(); }
 
     std::function<void (const juce::String& sessionId)> onAdd;
     std::function<void()> onClose;

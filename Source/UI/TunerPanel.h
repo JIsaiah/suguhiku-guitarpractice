@@ -43,6 +43,7 @@ private:
     // 表示する位置は、目標の値へ少しずつ近づける (数字がちらつかないように)。経過時間で動かす (144 Hz でも速くならない)
     double targetCents = 0.0, shownCents = 0.0;
     double lastFrameMs = 0.0;
+    double paintedFrequency = -1.0, paintedCents = 0.0;   // 最後に描いたときの値 (変わったときだけ描き直す)
 
     std::unique_ptr<juce::VBlankAttachment> vblank;
 

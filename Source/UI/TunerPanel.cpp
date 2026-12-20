@@ -89,6 +89,12 @@ void TunerPanel::onFrame (double nowMs)
         shownCents += (targetCents - shownCents) * alpha;
     }
 
+    // 針が止まっていて、音も変わっていなければ描き直さない (毎フレーム描くと、CPU で描く画面では重いため)
+    if (juce::exactlyEqual (frequency, paintedFrequency) && std::abs (shownCents - paintedCents) < 0.01)
+        return;
+
+    paintedFrequency = frequency;
+    paintedCents = shownCents;
     repaint();
 }
 

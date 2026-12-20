@@ -187,8 +187,6 @@ public:
         }
     }
 
-    bool isZoomed() const noexcept { return zoomed; }
-
     // 音色の自動切り替えの印 (作者の指示): 位置 (秒) と、切り替えるプリセットの番号。再生バーの上に「↓1」のように出す
     struct ToneMark { double seconds; int preset; };
     void setToneMarks (std::vector<ToneMark> marks)
@@ -203,6 +201,22 @@ public:
     {
         for (int i = 0; i < (int) toneMarks.size(); ++i)
             if (std::abs (xFor (toneMarks[(size_t) i].seconds) - xFor (seconds)) <= 8.0f)
+                return i;
+        return -1;
+    }
+
+    // BPM の変化の印 (作者の指示 2026-12-20): 位置 (秒) と BPM。バーの下に「♩140」のように出す
+    struct BpmMark { double seconds; double bpm; };
+    void setBpmMarks (std::vector<BpmMark> marks)
+    {
+        bpmMarks = std::move (marks);
+        repaint();
+    }
+    // x の近く (8px) にある BPM の印の番号 (bpmMarks の中)。無ければ -1
+    int bpmMarkNear (double seconds) const
+    {
+        for (int i = 0; i < (int) bpmMarks.size(); ++i)
+            if (std::abs (xFor (bpmMarks[(size_t) i].seconds) - xFor (seconds)) <= 8.0f)
                 return i;
         return -1;
     }
@@ -225,6 +239,12 @@ public:
 
     void setState (double positionSeconds, double lengthSeconds, double loopStart, double loopEnd, bool loopOn)
     {
+        // 毎フレーム (144 Hz なら 1秒に144回) 呼ばれるので、何も変わっていなければ描き直さない (止めている間など)
+        if (juce::exactlyEqual (positionSeconds, position) && juce::exactlyEqual (lengthSeconds, length)
+            && juce::exactlyEqual (loopStart, loopStartSeconds) && juce::exactlyEqual (loopEnd, loopEndSeconds)
+            && loopOn == loopEnabled)
+            return;
+
         position = positionSeconds;
         length = lengthSeconds;
         loopStartSeconds = loopStart;
@@ -315,6 +335,18 @@ public:
             g.setColour (findColour (ThemeColourIds::onAccent));
             g.setFont (AppLookAndFeel::scaled (juce::FontOptions (size * 0.5f, juce::Font::bold)));
             g.drawText (juce::String (mark.preset), pin.withHeight (size * 0.7f), juce::Justification::centred, false);
+        }
+
+        // BPM の変化の印: バーを横切る細い線と、バーの下に「♩140」(音色の印はバーの上なので、重ならない)
+        for (const auto& mark : bpmMarks)
+        {
+            const auto x = xFor (mark.seconds);
+            g.setColour (findColour (ThemeColourIds::accent));
+            g.fillRect (x - 1.0f, bar.getY() - 3.0f, 2.0f, bar.getHeight() + 6.0f);
+            g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption, juce::Font::bold)));
+            g.drawText (juce::String::fromUTF8 ("\u2669") + juce::String (juce::roundToInt (mark.bpm)),
+                        juce::Rectangle<float> (x - 2.0f, bar.getBottom() + 2.0f, 60.0f, (float) getHeight() - bar.getBottom() - 2.0f),
+                        juce::Justification::topLeft, false);
         }
 
         // 現在位置の針。形は変えずに、太さ・長さ・色だけを変える
@@ -654,7 +686,8 @@ private:
     double dragSeconds = 0.0;
     double markerSeconds = -1.0;
     double rangeStart = -1.0, rangeEnd = -1.0;
-    std::vector<ToneMark> toneMarks;   // 音源の開始・終了位置 (マイナス = 指定なし)
+    std::vector<ToneMark> toneMarks;
+    std::vector<BpmMark> bpmMarks;   // 音源の開始・終了位置 (マイナス = 指定なし)
 
     // 拡大モード
     bool waitingForHold = false, zoomed = false, fineDrag = false;

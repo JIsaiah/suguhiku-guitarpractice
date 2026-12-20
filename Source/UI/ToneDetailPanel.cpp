@@ -252,8 +252,22 @@ void ToneDetailPanel::onFrame (double nowMs)
             inputClipped = outputClipped = false;
     }
 
-    statusLabel.setText (describeStatus(), juce::dontSendNotification);
-    deviceLabel.setText (describeDevice(), juce::dontSendNotification);
+    // 文字の表示は 1秒に4回で十分 (デバイスの情報はドライバに聞くので、毎フレームは重い)
+    if (nowMs - lastLabelsMs >= 250.0 || nowMs < lastLabelsMs)
+    {
+        lastLabelsMs = nowMs;
+        statusLabel.setText (describeStatus(), juce::dontSendNotification);
+        deviceLabel.setText (describeDevice(), juce::dontSendNotification);
+    }
+    // メーターが動いていなければ (無音で下まで下がっているときなど) 描き直さない
+    const bool clippedNow = inputClipped || outputClipped;
+    if (juce::exactlyEqual (inputLevelDb, paintedInputDb) && juce::exactlyEqual (outputLevelDb, paintedOutputDb)
+        && clippedNow == paintedClipped)
+        return;
+
+    paintedInputDb = inputLevelDb;
+    paintedOutputDb = outputLevelDb;
+    paintedClipped = clippedNow;
     repaint (inputMeterArea.getUnion (outputMeterArea).expanded (4));
 }
 

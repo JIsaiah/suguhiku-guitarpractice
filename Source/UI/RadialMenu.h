@@ -84,8 +84,6 @@ public:
 
     void paint (juce::Graphics& g) override;
 
-    float getRadius() const noexcept { return radius; }
-
 private:
     juce::Path makeSector (int index, float outerRadius) const;
 

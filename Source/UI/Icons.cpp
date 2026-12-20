@@ -104,6 +104,10 @@ void Icons::draw (juce::Graphics& g, const char* fileName, juce::Rectangle<float
 //==============================================================================
 void IconButton::setIcon (const char* iconFile)
 {
+    // 同じアイコンなら描き直さない (再生ボタンは 1秒に30回呼ばれるため)
+    if (icon == iconFile)
+        return;
+
     icon = iconFile;
     repaint();
 }

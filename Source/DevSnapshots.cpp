@@ -305,7 +305,7 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 {
                     TimelineView bar;
                     bar.setState (90.0, 300.0, 0.0, 0.0, false);
-                    bar.setToneMarks ({ { 0.0, 1 }, { 60.0, 2 }, { 150.0, 3 } });
+                    bar.setToneMarks ({ { 0.0, 1 }, { 60.0, 2 }, { 150.0, 3 } }); bar.setBpmMarks ({ { 90.0, 140.0 }, { 200.0, 96.0 } });   // BPM の変化の印 (バーの下)
                     snap (bar, 820, 56, "timeline_tonemarks" + suffix);
                 }
                 snap (practice, 1920, 1080, "practice_wide" + suffix);   // 大きな画面: 下の帯の余白がグループの間に分かれるか

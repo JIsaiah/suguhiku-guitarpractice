@@ -11,6 +11,27 @@ namespace
         return list;
     }
 
+    juce::var toneChangesToVar (const std::vector<Session::ToneChange>& changes)
+    {
+        juce::Array<juce::var> list;
+        for (const auto& c : changes)
+            list.add (juce::Array<juce::var> { c.ms, c.preset });
+        return list;
+    }
+
+    std::vector<Session::ToneChange> toneChangesFromVar (const juce::var& value)
+    {
+        std::vector<Session::ToneChange> changes;
+        if (const auto* list = value.getArray())
+            for (const auto& item : *list)
+                if (changes.size() >= (size_t) Session::maxListItems)
+                    break;   // 多すぎる (作り変えたファイル) ときは、それ以上読まない
+                else if (const auto* c = item.getArray(); c != nullptr && c->size() >= 2)
+                    if (const int preset = (int) (*c)[1]; preset >= 1 && preset <= Session::numToneSlots)
+                        Session::addToneChange (changes, { juce::jmax (0, (int) (*c)[0]), preset });
+        return changes;
+    }
+
     std::vector<Session::PdfRepeat> repeatsFromVar (const juce::var& value)
     {
         std::vector<Session::PdfRepeat> repeats;
@@ -151,14 +172,9 @@ juce::var Session::toVar() const
                                     { "active", backingActive ? "backing" : "lead" },
                                     { "lead_preset", leadPreset }, { "backing_preset", backingPreset },
                                     { "lead_name", leadName }, { "backing_name", backingName } }) },
-        { "tone_changes", [this]
-            {
-                // 音色の自動切り替え: [位置 (ms), プリセット] の並び
-                juce::Array<juce::var> list;
-                for (const auto& c : toneChanges)
-                    list.add (juce::Array<juce::var> { c.ms, c.preset });
-                return juce::var (list);
-            }() },
+        // 音色の自動切り替え: [位置 (ms), プリセット] の並び。tone_changes がリード、backing_tone_changes がバッキング
+        { "tone_changes", toneChangesToVar (toneChanges) },
+        { "backing_tone_changes", toneChangesToVar (backingToneChanges) },
         { "tone_slots", [this]
             {
                 // 音色のプリセット 1・2・3 (空きは null)
@@ -173,7 +189,15 @@ juce::var Session::toVar() const
                 return juce::var (slots);
             }() },
         { "tempo",    makeObject ({ { "bpm", bpm }, { "origin", toString (tempoOrigin) },
-                                    { "meter", juce::String (meterNumerator) + "/" + juce::String (meterDenominator) } }) },
+                                    { "meter", juce::String (meterNumerator) + "/" + juce::String (meterDenominator) },
+                                    // BPM の変化: [位置 (ms), BPM] の並び
+                                    { "changes", [this]
+                                        {
+                                            juce::Array<juce::var> list;
+                                            for (const auto& c : bpmChanges)
+                                                list.add (juce::Array<juce::var> { c.ms, c.bpm });
+                                            return juce::var (list);
+                                        }() } }) },
         { "playback", makeObject ({ { "speed_percent", speedPercent } }) },
         { "sync",     makeObject ({ { "offset_ms", syncOffsetMs }, { "score_offset_ms", scoreOffsetMs },
                                     { "metronome_start_ms", metronomeStartMs }, { "score_start_ms", scoreStartMs },
@@ -241,6 +265,12 @@ Session Session::fromVar (const juce::var& value)
         s.meterNumerator = juce::jlimit (1, maxMeterNumerator, meter.upToFirstOccurrenceOf ("/", false, false).getIntValue());
         s.meterDenominator = juce::jlimit (1, maxMeterDenominator, meter.fromFirstOccurrenceOf ("/", false, false).getIntValue());
     }
+    if (const auto* changes = tempo["changes"].getArray())
+        for (const auto& item : *changes)
+            if (s.bpmChanges.size() >= (size_t) maxListItems)
+                break;   // 多すぎる (作り変えたファイル) ときは、それ以上読まない
+            else if (const auto* c = item.getArray(); c != nullptr && c->size() >= 2 && std::isfinite ((double) (*c)[1]))
+                addBpmChange (s.bpmChanges, { (int) (*c)[0], (double) (*c)[1] });
 
     s.speedPercent = getOr<int> (value["playback"]["speed_percent"], 100);
     s.syncOffsetMs = getOr<int> (value["sync"]["offset_ms"], 0);
@@ -284,13 +314,8 @@ Session Session::fromVar (const juce::var& value)
     s.leadName = getOr<juce::String> (parts["lead_name"], {}).substring (0, maxPartNameLength);
     s.backingName = getOr<juce::String> (parts["backing_name"], {}).substring (0, maxPartNameLength);
 
-    if (const auto* changes = value["tone_changes"].getArray())
-        for (const auto& item : *changes)
-            if (s.toneChanges.size() >= (size_t) maxListItems)
-                break;   // 多すぎる (作り変えたファイル) ときは、それ以上読まない
-            else if (const auto* c = item.getArray(); c != nullptr && c->size() >= 2)
-                if (const int preset = (int) (*c)[1]; preset >= 1 && preset <= numToneSlots)
-                    addToneChange (s.toneChanges, { juce::jmax (0, (int) (*c)[0]), preset });
+    s.toneChanges = toneChangesFromVar (value["tone_changes"]);
+    s.backingToneChanges = toneChangesFromVar (value["backing_tone_changes"]);
 
     if (const auto* slots = value["tone_slots"].getArray())
         for (int i = 0; i < juce::jmin (numToneSlots, slots->size()); ++i)
@@ -362,6 +387,26 @@ void Session::addToneChange (std::vector<ToneChange>& changes, ToneChange change
                    changes.end());
     changes.push_back (change);
     std::sort (changes.begin(), changes.end(), [] (const ToneChange& a, const ToneChange& b) { return a.ms < b.ms; });
+}
+
+void Session::addBpmChange (std::vector<BpmChange>& changes, BpmChange change)
+{
+    change.ms = juce::jmax (0, change.ms);
+    change.bpm = juce::jlimit (minBpm, maxBpm, change.bpm);
+    changes.erase (std::remove_if (changes.begin(), changes.end(),
+                                   [&change] (const BpmChange& c) { return std::abs (c.ms - change.ms) <= 200; }),
+                   changes.end());
+    changes.push_back (change);
+    std::sort (changes.begin(), changes.end(), [] (const BpmChange& a, const BpmChange& b) { return a.ms < b.ms; });
+}
+
+double Session::bpmAt (int positionMs) const
+{
+    auto result = bpm;
+    for (const auto& c : bpmChanges)
+        if (c.ms <= positionMs)
+            result = c.bpm;
+    return result;
 }
 
 int Session::toneChangeAt (const std::vector<ToneChange>& changes, int positionMs)

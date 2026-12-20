@@ -19,12 +19,12 @@
                user-select: none; -webkit-user-select: none; }   /* ラジアルメニューの操作で、ページが選択されて光らないように */
   #shield:focus, #shield:focus-visible { outline: none; }
   #message { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  /* 動画の枠は、いつも 16:9 のまま、場所の真ん中に一番大きく置く (作者の指示 2026-12-16)。
-     枠を場所いっぱいにすると、縦長の場所で、再生前のサムネイルが YouTube の中で引き伸ばされるため。
-     YouTube のページの中 (別のドメイン) は CSS で直せないので、枠のほうを動画の形にする。
-     16:9 でない動画 (縦の動画など) は、YouTube が枠の中で黒い帯を付けて縮める */
-  #player { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 0;
-            width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); }
+  /* 動画の枠は、いつも左右いっぱい (作者の指示 2026-12-20)。高さは 16:9 の高さまでにして、上下の真ん中に置く。
+     16:9 より縦長にすると、再生前のサムネイルが YouTube の中で引き伸ばされるため (2026-12-16)。
+     YouTube のページの中 (別のドメイン) は CSS で直せないので、枠のほうの形を決める。
+     場所が 16:9 より横長のときは、YouTube が枠の中で左右に黒い帯を付ける (まわりも黒なので見分けがつかない) */
+  #player { position: absolute; top: 50%; left: 0; transform: translateY(-50%); border: 0;
+            width: 100vw; height: min(100vh, calc(100vw * 9 / 16)); }
   /* 動画の上に透明な板を置き、マウスが YouTube に届かないようにする。
      YouTube はマウスが乗ると題名や操作の帯 (オーバーレイ) を出すため。再生の操作はアプリから行う */
   #shield { position: absolute; inset: 0; z-index: 10; }

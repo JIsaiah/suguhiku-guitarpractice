@@ -283,6 +283,11 @@ void ScoreViewer::setPdfSpeedPercent (int percent)
     send (makeCommand ("pdfSpeed", { { "percent", percent } }));
 }
 
+void ScoreViewer::scrollPdfToEnd()
+{
+    send (makeCommand ("pdfToEnd"));
+}
+
 void ScoreViewer::setPdfRepeats (const juce::var& repeats, double pendingStart)
 {
     pending.erase (std::remove_if (pending.begin(), pending.end(),
@@ -392,6 +397,13 @@ void ScoreViewer::handleEvent (const juce::var& event)
     if (type == "pagePointerDown")
     {
         juce::PopupMenu::dismissAllActiveMenus();
+        return;
+    }
+
+    if (type == "pdfSeek")
+    {
+        if (onPdfSeek != nullptr)
+            onPdfSeek ((double) event["seconds"]);
         return;
     }
 

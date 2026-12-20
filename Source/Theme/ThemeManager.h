@@ -23,7 +23,6 @@ public:
     explicit ThemeManager (juce::PropertiesFile& settings);
     ~ThemeManager() override;
 
-    ThemeMode getMode() const noexcept { return mode; }
     bool isDeathMetal() const noexcept { return mode == ThemeMode::DeathMetal; }
     void setMode (ThemeMode newMode);
 

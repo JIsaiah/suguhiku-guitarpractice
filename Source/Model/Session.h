@@ -94,11 +94,24 @@ struct Session
 
     // 音色の自動切り替え (作者の指示): 再生がこの位置 (音源の時刻) に来たら、このプリセットの音色にする。位置の順に並ぶ
     struct ToneChange { int ms = 0; int preset = 1; };
-    std::vector<ToneChange> toneChanges;
+    // リード・バッキングで別々に持つ (作者の指示 2026-12-20)。前の版のファイルの切り替えはリードに入る
+    std::vector<ToneChange> toneChanges, backingToneChanges;
+    std::vector<ToneChange>& currentToneChanges() { return backingActive ? backingToneChanges : toneChanges; }
+    const std::vector<ToneChange>& currentToneChanges() const { return backingActive ? backingToneChanges : toneChanges; }
     // 切り替えを足す。同じ位置 (前後 0.2 秒) にあれば置き換える。位置の順に並べる
     static void addToneChange (std::vector<ToneChange>& changes, ToneChange change);
     // position (ms) で効いている切り替え (その位置より前で、いちばん後ろのもの)。無ければ -1
     static int toneChangeAt (const std::vector<ToneChange>& changes, int positionMs);
+
+    // BPM の変化 (作者の指示 2026-12-20): 再生がこの位置 (音源の時刻) に来たら、メトロノームをこの BPM にする。位置の順に並ぶ。
+    // 動画モード (タブ譜の小節に合わせないとき) だけ効く。曲の最初の BPM は、BPM のつまみ
+    struct BpmChange { int ms = 0; double bpm = 120.0; };
+    std::vector<BpmChange> bpmChanges;
+    static constexpr double minBpm = 40.0, maxBpm = 300.0;   // BPM のつまみと同じ範囲
+    // 変化を足す。同じ位置 (前後 0.2 秒) にあれば置き換える。位置の順に並べる
+    static void addBpmChange (std::vector<BpmChange>& changes, BpmChange change);
+    // position (ms) で効いている BPM (その位置より前で、いちばん後ろの変化。無ければ bpm)
+    double bpmAt (int positionMs) const;
 
     double bpm = 120.0;
     TempoOrigin tempoOrigin = TempoOrigin::manual;

@@ -30,8 +30,6 @@ public:
 
     double getSampleRate() const noexcept { return sampleRate; }
     int getMaxBlockSize() const noexcept  { return maxBlockSize; }
-    const juce::File& getAmpFile() const noexcept     { return ampFile; }
-    const juce::File& getCabinetFile() const noexcept { return cabinetFile; }
 
     // モデルを作ったときのサンプルレート (Hz)。デバイスと違うと音が変わる。分からなければ 0
     double getModelSampleRate() const noexcept;
@@ -44,7 +42,6 @@ private:
 
     double sampleRate = 48000.0;
     int maxBlockSize = 512;
-    juce::File ampFile, cabinetFile;
 
     JUCE_DECLARE_NON_COPYABLE (NamTone)
 };
