@@ -53,6 +53,9 @@ public:
     // PDF のタブ譜: 画面1つ分を何小節で流すか (流れる速さ)
     void setPdfSpeedPercent (int percent);
     void scrollPdfToEnd();   // PDF の最後のページの終わりへ (止まっているとき)。その時刻は onPdfSeek で届く   // PDF のタブ譜の流れる速さ (100% = 画面1つ分を 12 小節で)
+    // タブ譜のカーソルが使うテンポの変化を、これに置き換える (再生バーの BPM の変化を合わせたもの。作者の指示 2026-12-21)。
+    // [拍, BPM] (最初の BPM = つまみ)。空ならタブ譜に書かれたテンポに戻す
+    void setTempoOverride (const std::vector<TempoMap::Change>& changes);
     // PDF のタブ譜の繰り返し ([{start, end, count}] の並び) と、「ここから繰り返し」だけ置いた始め (-1 = なし)
     void setPdfRepeats (const juce::var& repeats, double pendingStart);
 

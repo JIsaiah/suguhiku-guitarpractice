@@ -75,6 +75,42 @@ public:
             expect (TempoMap::fromTimedChanges (100.0, 0.0, {}).isConstant());
         }
 
+        beginTest ("mergeTimedChanges: tab tempo changes (beats) plus playback-bar BPM changes (seconds)");
+        {
+            // タブ譜: 120 で始まり、8 拍目から 60。つまみは 120 (割合 1)、起点 0
+            TempoMap score;
+            score.changes = { { 0.0, 120.0 }, { 8.0, 60.0 } };
+
+            // 再生バーの変化なし: タブ譜と同じ
+            const auto same = TempoMap::mergeTimedChanges (score, 120.0, 0.0, {});
+            expectWithinAbsoluteError (same.secondsAt (8.0, 120.0), 4.0, 1.0e-9);
+            expectWithinAbsoluteError (same.secondsAt (10.0, 120.0), 6.0, 1.0e-9);
+
+            // 2 秒 (4 拍目) から 240: 8 拍目には 2 + 4/4 = 3 秒で着き、そこからはタブ譜の 60
+            const auto merged = TempoMap::mergeTimedChanges (score, 120.0, 0.0, { { 2.0, 240.0 } });
+            expectWithinAbsoluteError (merged.secondsAt (4.0, 120.0), 2.0, 1.0e-9);
+            expectWithinAbsoluteError (merged.secondsAt (8.0, 120.0), 3.0, 1.0e-9);
+            expectWithinAbsoluteError (merged.secondsAt (9.0, 120.0), 4.0, 1.0e-9);
+            expectWithinAbsoluteError (merged.bpmAt (5.0, 120.0), 240.0, 1.0e-9);
+            expectWithinAbsoluteError (merged.bpmAt (8.5, 120.0), 60.0, 1.0e-9);
+
+            // タブ譜の変化のあとに再生バーの変化: 5 秒 (8 拍目の 1 秒あと = 9 拍目) から 90
+            const auto after = TempoMap::mergeTimedChanges (score, 120.0, 0.0, { { 5.0, 90.0 } });
+            expectWithinAbsoluteError (after.beatsAt (5.0, 120.0), 9.0, 1.0e-9);
+            expectWithinAbsoluteError (after.beatsAt (7.0, 120.0), 12.0, 1.0e-9);   // 90 で 2 秒 = 3 拍
+
+            // つまみを 60 にすると (半分の速さ)、タブ譜の変化も半分 (60 → 30)。再生バーの変化は書いた BPM のまま
+            const auto slow = TempoMap::mergeTimedChanges (score, 60.0, 0.0, { { 12.0, 100.0 } });
+            expectWithinAbsoluteError (slow.secondsAt (8.0, 60.0), 8.0, 1.0e-9);     // 60 で 8 拍
+            expectWithinAbsoluteError (slow.bpmAt (9.0, 60.0), 30.0, 1.0e-9);
+            expectWithinAbsoluteError (slow.secondsAt (10.0, 60.0), 12.0, 1.0e-9);   // 30 で 2 拍 = 4 秒
+            expectWithinAbsoluteError (slow.bpmAt (10.5, 60.0), 100.0, 1.0e-9);
+
+            // タブ譜が一定なら fromTimedChanges と同じ
+            const auto flat = TempoMap::mergeTimedChanges ({}, 120.0, 2.0, { { 10.0, 60.0 } });
+            expectWithinAbsoluteError (flat.beatsAt (18.0, 120.0), 26.0, 1.0e-9);
+        }
+
         beginTest ("Session: BPM changes are sorted, replaced, clamped and saved");
         {
             Session s;

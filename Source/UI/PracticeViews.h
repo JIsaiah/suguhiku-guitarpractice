@@ -920,13 +920,72 @@ public:
 
 // ホイール1目盛りで、決まった量だけ値を変えるスライダー (設計書 4.3)
 // JUCE の標準では、ホイールで動く量が範囲の広さで決まるため、設定画面で決めた量 (wheelStep) にする
+// ホイールの一続きの操作 (前のホイールから gapMs 以内に続いたもの) を、どこで始めたか覚える。
+// スライダー以外 (パネルなど) の上のホイールは、アプリ全体のマウスの見張り役で受け取って「スライダーでない」と覚える。
+// WheelSlider が1つでもある間だけ見張る
+struct WheelGesture final : private juce::MouseListener
+{
+    static constexpr juce::int64 gapMs = 500;
+
+    struct State
+    {
+        juce::int64 lastMs = -1000000;
+        const juce::Component* owner = nullptr;   // この操作を受け取ったスライダー (nullptr: パネルなど)
+    };
+    static State& state() { static State s; return s; }
+
+    static void retain()
+    {
+        if (count()++ == 0)
+            juce::Desktop::getInstance().addGlobalMouseListener (&instance());
+    }
+    static void release()
+    {
+        if (--count() == 0)
+            juce::Desktop::getInstance().removeGlobalMouseListener (&instance());
+    }
+
+private:
+    static int& count() { static int n = 0; return n; }
+    static WheelGesture& instance() { static WheelGesture g; return g; }
+
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails&) override
+    {
+        // スライダー (とその数字の欄) の上なら、スライダーが自分で決める
+        if (e.originalComponent != nullptr
+            && (dynamic_cast<juce::Slider*> (e.originalComponent) != nullptr
+                || e.originalComponent->findParentComponentOfClass<juce::Slider>() != nullptr))
+            return;
+        auto& s = state();
+        s.lastMs = e.eventTime.toMilliseconds();
+        s.owner = nullptr;
+    }
+};
+
 class WheelSlider final : public juce::Slider
 {
 public:
     double wheelStep = 1.0;
 
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+    WheelSlider() { WheelGesture::retain(); }
+    ~WheelSlider() override { WheelGesture::release(); }
+
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
     {
+        // ほかの場所 (パネル・別のスライダー) で始めたホイールの操作が続いている間は、値を変えずに
+        // 親 (スクロールするパネル) へ渡す (作者の指示 2026-12-21: パネルをスクロールしていて、スライダーの上に
+        // 来たところで音量が変わらないように)。前のホイールから gapMs あけば、新しい操作としてこのスライダーが受け取る
+        auto& gesture = WheelGesture::state();
+        const auto now = e.eventTime.toMilliseconds();
+        const bool continuingOther = now - gesture.lastMs < WheelGesture::gapMs && gesture.owner != this;
+        gesture.lastMs = now;
+        if (continuingOther)
+        {
+            juce::Component::mouseWheelMove (e, wheel);   // 親へ (パネルがスクロールする)
+            return;
+        }
+        gesture.owner = this;
+
         if (! isEnabled())
             return;
 

@@ -47,6 +47,57 @@ struct TempoMap
     }
 
     // 拍の順に並べ、同じテンポが続くところはまとめる。最初の変化は拍 0 にする
+    // タブ譜のテンポの変化 (拍で決まる) に、再生バーの BPM の変化 (時刻で決まる。作者の指示 2026-12-21) を足す。
+    //   score: タブ譜の TempoMap (タブ譜に書かれた BPM。一定なら空)、knobBpm: BPM のつまみ (曲の最初のテンポ)、
+    //   originSeconds: 拍 0 の時刻、changes: [時刻 (秒), BPM]。
+    // タブ譜の変化は、その拍に来たとき (つまみの割合を掛けた BPM)、再生バーの変化は、その時刻に来たとき (書いた BPM そのもの) に変わる。
+    // どちらも「次の変化まで」続く。返す TempoMap は、最初のテンポ = つまみの BPM で作るので、つまみの BPM で読めばそのままの値になる
+    static TempoMap mergeTimedChanges (const TempoMap& score, double knobBpm, double originSeconds,
+                                       std::vector<std::pair<double, double>> changes)
+    {
+        if (! (knobBpm > 0.0))
+            return {};
+
+        std::stable_sort (changes.begin(), changes.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+        const auto scale = score.isConstant() ? 1.0 : knobBpm / score.firstBpm();
+
+        TempoMap map;
+        map.changes.push_back ({ 0.0, knobBpm });
+        double beat = 0.0, at = originSeconds, bpm = knobBpm;
+        size_t nextScore = 1, nextTimed = 0;   // タブ譜の 0 番目は曲の最初 (= つまみ)
+
+        while (nextTimed < changes.size() || (! score.isConstant() && nextScore < score.changes.size()))
+        {
+            const bool hasScore = ! score.isConstant() && nextScore < score.changes.size();
+            const auto scoreTime = hasScore ? at + (score.changes[nextScore].beat - beat) * 60.0 / bpm : 0.0;
+            const bool takeScore = hasScore && (nextTimed >= changes.size() || scoreTime <= changes[nextTimed].first);
+
+            if (takeScore)
+            {
+                beat = score.changes[nextScore].beat;
+                at = scoreTime;
+                bpm = score.changes[nextScore].bpm * scale;
+                ++nextScore;
+            }
+            else
+            {
+                const auto [seconds, newBpm] = changes[nextTimed++];
+                if (! (newBpm > 0.0))
+                    continue;
+                if (seconds > at)
+                {
+                    beat += (seconds - at) * bpm / 60.0;
+                    at = seconds;
+                }
+                bpm = newBpm;
+            }
+            map.changes.push_back ({ std::max (beat, 1.0e-6), bpm });
+        }
+
+        map.normalise();
+        return map;
+    }
+
     void normalise()
     {
         std::stable_sort (changes.begin(), changes.end(), [] (const Change& a, const Change& b) { return a.beat < b.beat; });

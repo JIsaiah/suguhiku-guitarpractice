@@ -1762,7 +1762,10 @@ double SessionScreen::getScoreLengthSeconds() const
 const TempoMap& SessionScreen::activeTempoMap() const
 {
     static const TempoMap constant;
-    return usesScoreBars() ? scoreViewer.getTempoMap() : constant;
+    if (! usesScoreBars())
+        return constant;
+    // タブ譜モードで再生バーに BPM の変化を置いてあれば、タブ譜のテンポの変化と合わせたもの (作者の指示 2026-12-21)
+    return isBarMode() && usesBpmChanges() ? bpmTempoMap : scoreViewer.getTempoMap();
 }
 
 double SessionScreen::beatsToSeconds (double beats) const { return activeTempoMap().secondsAt (beats, session.bpm); }
@@ -1771,21 +1774,24 @@ double SessionScreen::secondsToBeats (double seconds) const { return activeTempo
 void SessionScreen::updateEngineTempoMap()
 {
     // メトロノームがタブ譜の小節に合わせて鳴るとき (タブ譜モード) は、タブ譜のテンポの変化を渡す。
-    // 動画モードで、再生バーに BPM の変化を置いてあれば、それを渡す (作者の指示 2026-12-20)
+    // 再生バーに BPM の変化を置いてあれば、それを渡す (動画モード: 2026-12-20。タブ譜モードでも: 2026-12-21。
+    // タブ譜モードでは、タブ譜のテンポの変化と合わせたもの)
     rebuildBpmTempoMap();
     const bool bar = isBarMode();
     const bool manual = usesBpmChanges();
     // 番号: タブ譜は偶数、BPM の変化は奇数 (どちらの何番目を送ったか、1つの数で覚える)
-    const auto version = bar ? scoreViewer.getTempoMapVersion() * 2 : manual ? bpmTempoMapVersion * 2 + 1 : -1;
+    const auto version = manual ? bpmTempoMapVersion * 2 + 1 : bar ? scoreViewer.getTempoMapVersion() * 2 : -1;
     if (version == sentTempoMapVersion)
         return;
     sentTempoMapVersion = version;
-    engine.setTempoMap (bar ? scoreViewer.getTempoMap() : manual ? bpmTempoMap : TempoMap {});
+    engine.setTempoMap (manual ? bpmTempoMap : bar ? scoreViewer.getTempoMap() : TempoMap {});
+    // タブ譜のページ (カーソル) にも、合わせたテンポを渡す。無ければタブ譜のテンポに戻す
+    scoreViewer.setTempoOverride (bar && manual ? bpmTempoMap.changes : std::vector<TempoMap::Change> {});
 }
 
 bool SessionScreen::usesBpmChanges() const
 {
-    return ! isBarMode() && ! session.bpmChanges.empty();
+    return ! session.bpmChanges.empty();
 }
 
 // BPM の変化 (音源の時刻) を、メトロノームの拍の位置に直す。
@@ -1794,7 +1800,9 @@ bool SessionScreen::usesBpmChanges() const
 void SessionScreen::rebuildBpmTempoMap()
 {
     const auto origin = getMetronomeOffsetSeconds();
-    auto key = juce::String (session.bpm) + "/" + juce::String (origin);
+    const bool bar = isBarMode();
+    auto key = (bar ? "bar" + juce::String (scoreViewer.getTempoMapVersion()) : juce::String ("video"))
+             + "/" + juce::String (session.bpm) + "/" + juce::String (origin);
     for (const auto& c : session.bpmChanges)
         key << "/" << c.ms << ":" << c.bpm;
     if (key == bpmTempoMapKey)
@@ -1805,7 +1813,33 @@ void SessionScreen::rebuildBpmTempoMap()
     std::vector<std::pair<double, double>> changes;
     for (const auto& c : session.bpmChanges)
         changes.push_back ({ c.ms / 1000.0, c.bpm });
-    bpmTempoMap = TempoMap::fromTimedChanges (session.bpm, origin, changes);
+    bpmTempoMap = bar ? TempoMap::mergeTimedChanges (scoreViewer.getTempoMap(), session.bpm, origin, changes)
+                      : TempoMap::fromTimedChanges (session.bpm, origin, changes);
+}
+
+// その位置のテンポ。タブ譜モードはタブ譜のテンポの変化 (と再生バーの BPM の変化)、動画モードは再生バーの BPM の変化
+double SessionScreen::tempoAt (double seconds) const
+{
+    if (isBarMode())
+    {
+        const auto& map = activeTempoMap();
+        return map.bpmAt (map.beatsAt (seconds - getMetronomeOffsetSeconds(), session.bpm), session.bpm);
+    }
+    return session.bpmAt (juce::roundToInt (seconds * 1000.0));
+}
+
+// BPM の欄の名前: 今の位置のテンポがつまみと違えば「BPM ♩105」のように出す (作者の指示 2026-12-21。
+// .gp の途中のテンポの変化・再生バーの BPM の変化で、今いくつで鳴っているか分かるように。つまみは曲の最初のテンポのまま)
+void SessionScreen::updateCurrentTempoLabel (double position)
+{
+    const auto now = juce::roundToInt (tempoAt (position));
+    auto text = juce::String ("BPM");
+    if (now > 0 && now != juce::roundToInt (session.bpm))
+        text << " " << juce::String::fromUTF8 ("♩") << now;
+    if (text == shownTempoText)
+        return;
+    shownTempoText = text;
+    bpmLabel.setText (text, juce::dontSendNotification);
 }
 
 void SessionScreen::updateBpmMarks()
@@ -1818,7 +1852,7 @@ void SessionScreen::updateBpmMarks()
 
 void SessionScreen::askBpmChange (double position)
 {
-    const auto initial = session.bpmAt (juce::roundToInt (position * 1000.0));
+    const auto initial = tempoAt (position);
     auto* dialog = new AppDialog ("BPM を変える"_jp,
                                   formatTime (position) + " から、メトロノームをこの BPM にします ("_jp
                                       + juce::String (juce::roundToInt (Session::minBpm)) + "〜"_jp + juce::String (juce::roundToInt (Session::maxBpm)) + ")",
@@ -2924,12 +2958,11 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
                                     + juce::String (session.currentToneChanges()[(size_t) near].preset) + ") を消す"_jp);
     menu.addItem (removeAllId, "音色の切り替えをすべて消す"_jp, ! session.currentToneChanges().empty());
 
-    // BPM の変化 (作者の指示 2026-12-20): 動画モードのメトロノームだけ。タブ譜モードはタブ譜のテンポに合わせる
+    // BPM の変化 (作者の指示 2026-12-20。タブ譜モードでも使える: 2026-12-21)。
+    // タブ譜モードでは、タブ譜のテンポの変化と合わせる (どちらも次の変化まで続く)
     const auto nearBpm = timeline.bpmMarkNear (clickedSeconds);
     menu.addSectionHeader ("BPM の変化"_jp);
-    menu.addItem (bpmAddId, "現在位置 ("_jp + here + ") から BPM を変える…"_jp, sourceReady && ! isBarMode());
-    if (isBarMode())
-        menu.addItem (0, "タブ譜モードでは、タブ譜のテンポに合わせて鳴ります"_jp, false);
+    menu.addItem (bpmAddId, "現在位置 ("_jp + here + ") から BPM を変える…"_jp, sourceReady);
     if (nearBpm >= 0)
         menu.addItem (bpmRemoveId, "この BPM の変化 ("_jp + formatTime (session.bpmChanges[(size_t) nearBpm].ms / 1000.0) + " → "
                                        + juce::String (juce::roundToInt (session.bpmChanges[(size_t) nearBpm].bpm)) + ") を消す"_jp);
@@ -4460,6 +4493,7 @@ void SessionScreen::timerCallback()
 
     // 小節・拍 (一定テンポ + ずらし。設計書 3.1)。動画モードでメトロノームの開始位置があれば、そこが 1小節目
     updateEngineTempoMap();
+    updateCurrentTempoLabel (position);
     const auto beats = isBarMode() ? secondsToBeats (position - getMetronomeOffsetSeconds())   // テンポの変化に合わせる
                      : usesBpmChanges() ? bpmTempoMap.beatsAt (position - getMetronomeOffsetSeconds(), session.bpm)   // 再生バーの BPM の変化
                                         : (position - getMetronomeOffsetSeconds()) * session.bpm / 60.0;

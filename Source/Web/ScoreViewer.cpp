@@ -283,6 +283,14 @@ void ScoreViewer::setPdfSpeedPercent (int percent)
     send (makeCommand ("pdfSpeed", { { "percent", percent } }));
 }
 
+void ScoreViewer::setTempoOverride (const std::vector<TempoMap::Change>& changes)
+{
+    juce::Array<juce::var> list;
+    for (const auto& c : changes)
+        list.add (juce::Array<juce::var> { c.beat, c.bpm });
+    send (makeCommand ("tempoOverride", { { "tempos", list } }));
+}
+
 void ScoreViewer::scrollPdfToEnd()
 {
     send (makeCommand ("pdfToEnd"));

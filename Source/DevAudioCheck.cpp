@@ -319,6 +319,20 @@ juce::String DevAudioCheck::runMetronomeCheck (const juce::String& commandLine)
         engine.setBpm (120.0);
     }
 
+    // 6. テンポの変化 (タブ譜の TempoMap): 120 BPM で 4 拍、そこから 60 BPM。0 秒から再生
+    //    → 0, 0.5, 1.0, 1.5 秒 (120)、2.0, 3.0 秒 (60) に鳴るはず
+    {
+        TempoMap map;
+        map.changes = { { 0.0, 120.0 }, { 4.0, 60.0 } };
+        engine.setTempoMap (map);
+        engine.setBpm (120.0);
+        engine.setSyncOffsetSeconds (0.0);
+        report << "6. tempo map 120 -> 60 at beat 4, from 0 s, 3.5 s: " << describe (renderClicks (engine, 3.5, youtube (0.0))) << "\n";
+        engine.setExternalClock (3.5, 1.0, false);
+        renderClicks (engine, 0.1);
+        engine.setTempoMap ({});
+    }
+
     // 4. メトロノームがオフ
     engine.setMetronomeEnabled (false);
     engine.setSyncOffsetSeconds (0.0);

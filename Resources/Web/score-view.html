@@ -296,6 +296,14 @@
         setPosition(currentSeconds(performance.now()), timing.bpm, timing.offset);
         break;
       case "pdfToEnd": pdfToEnd(); break;
+      case "tempoOverride":
+        tempoOverride = (cmd.tempos || []).filter(function (t) { return t && t.length >= 2 && +t[1] > 0; })
+                                         .map(function (t) { return { beat: +t[0], bpm: +t[1] }; });
+        if (score) {
+          applyTempoOverride();
+          setPosition(currentSeconds(performance.now()), timing.bpm, timing.offset);
+        }
+        break;
       case "pdfRepeats":
         pdfRepeats = (cmd.repeats || []).map(function (r) { return { start: +r.start, end: +r.end, count: Math.max(2, r.count | 0) }; })
                                        .filter(function (r) { return r.end > r.start; })
@@ -691,7 +699,7 @@
       barStartBeats = []; barIndex = [];
     }
     normaliseTempos();
-    if (barStartBeats.length > 0) return;
+    if (barStartBeats.length > 0) { scoreTempoChanges = tempoChanges.slice(); applyTempoOverride(); return; }
 
     let beats = 0;
     tempoChanges = [{ beat: 0, bpm: s.tempo > 0 ? s.tempo : 120 }];
@@ -704,11 +712,19 @@
     });
     scoreEndBeats = beats;
     normaliseTempos();
+    scoreTempoChanges = tempoChanges.slice();
+    applyTempoOverride();
   }
 
   // ---- テンポの変化 (作者の指示: 曲の途中のテンポの変化に合わせる) ----
   // アプリの TempoMap (Model/TempoMap.h) と同じ計算。アプリの BPM は「曲の最初のテンポ」で、途中のテンポも同じ割合で変える
   let tempoChanges = [];   // [{ beat, bpm }] 拍の順
+  // タブ譜に書かれたテンポの変化 (computePlayOrder で求めたもの) と、アプリから来た置き換え
+  // (再生バーの BPM の変化を合わせたもの。作者の指示 2026-12-21)。置き換えがあれば、カーソルはそちらで動く
+  let scoreTempoChanges = [], tempoOverride = null;
+  function applyTempoOverride() {
+    tempoChanges = tempoOverride && tempoOverride.length > 0 ? tempoOverride.slice() : scoreTempoChanges.slice();
+  }
   function normaliseTempos() {
     tempoChanges.sort(function (a, b) { return a.beat - b.beat; });
     const merged = [];
@@ -801,7 +817,8 @@
     }
 
     // alphaTab は、タブ譜のテンポの変化のとおりに鳴らす。こちらは「アプリの BPM ÷ 曲の最初のテンポ」の割合だけ速さを変える
-    const scoreTempo = tempoChanges.length > 0 ? tempoChanges[0].bpm : (score.tempo > 0 ? score.tempo : bpm);
+    // (タブ譜に書かれた最初のテンポで割る。再生バーの BPM の変化には、alphaTab の音は合わせられないので、ずれたら位置を合わせ直す)
+    const scoreTempo = scoreTempoChanges.length > 0 ? scoreTempoChanges[0].bpm : (score.tempo > 0 ? score.tempo : bpm);
     const speed = Math.max(0.1, rate * bpm / scoreTempo);
     const tick = beats * 960;   // MIDI の位置 (4分音符 = 960)
 

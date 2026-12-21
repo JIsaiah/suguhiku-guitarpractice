@@ -486,7 +486,11 @@ private:
     void updateBpmMarks();
     void askBpmChange (double position);   // 現在位置から BPM を変える (BPM を入れてもらう)
     void rebuildBpmTempoMap();             // BPM の変化から、メトロノームの拍の数え方 (TempoMap) を作り直す (変わったときだけ)
-    TempoMap bpmTempoMap;                  // BPM の変化を拍の位置に直したもの (メトロノームの起点から数える)
+    TempoMap bpmTempoMap;                  // BPM の変化を拍の位置に直したもの (メトロノームの起点から数える)。
+                                           // タブ譜モードでは、タブ譜のテンポの変化と合わせたもの (TempoMap::mergeTimedChanges)
+    double tempoAt (double seconds) const; // その位置の今のテンポ (BPM。タブ譜のテンポの変化・再生バーの BPM の変化を入れる)
+    void updateCurrentTempoLabel (double position);   // BPM の欄の名前に、今のテンポを出す (つまみと違うとき)
+    juce::String shownTempoText = "BPM";
     juce::String bpmTempoMapKey;           // 作ったときの BPM・起点・変化 (変わったか見る)
     int bpmTempoMapVersion = 0;
     void applyToneChanges (double position, bool playing);   // タイマーから
