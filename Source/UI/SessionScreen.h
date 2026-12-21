@@ -237,8 +237,15 @@ private:
     bool bottomBarCollapsed = false;
     FoldAnimation bottomFold { *this, 220.0 };   // 1 = 帯が出ている、0 = 右へたたんだ
     juce::TextButton bottomCollapseButton, bottomExpandButton;   // 帯の右上の ▶ / たたんだあと右のパネルの下の「◀ 下の帯を出す」
-    // たたんだあと「◀」の左に出す再生・停止のボタン (作者の指示: たたんでも再生だけは押せるように)。帯の playButton と同じ働き
-    IconButton collapsedPlayButton { Icons::play };
+    // たたんだあと右のパネルの下に出す再生のボタン (頭へ・戻る・再生・進む・最後へ)。1行目にボタン、2行目に「◀」
+    // (作者の指示 2026-12-21)。帯の同じボタンと同じ働きで、文字・アイコン・押せるかを帯のボタンに合わせる
+    IconButton collapsedToStartButton { Icons::toStart }, collapsedRewindButton { Icons::backward }, collapsedPlayButton { Icons::play },
+               collapsedForwardButton { Icons::forward }, collapsedToEndButton { Icons::toEnd };
+    // ※ std::initializer_list を返してはいけない (中身の配列が関数を出たところで消え、落ちる)。std::array で返す
+    std::array<IconButton*, 5> collapsedTransportButtons() noexcept
+    {
+        return { &collapsedToStartButton, &collapsedRewindButton, &collapsedPlayButton, &collapsedForwardButton, &collapsedToEndButton };
+    }
     void toggleBottomBar();
     bool isBottomBarHidden() const noexcept { return bottomBarCollapsed && ! bottomFold.isAnimating(); }
     // 動いている間は画面全体を並べ直さず、帯の中の部品をずらして帯の場所だけ描き直す (1コマを軽くする)

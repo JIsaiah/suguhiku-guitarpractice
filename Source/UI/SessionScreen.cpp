@@ -3,6 +3,7 @@
 #include "AppDialog.h"
 #include "../Platform/MouseState.h"
 #include "../Model/TonePresets.h"
+#include <numeric>
 #include "../Model/YouTubeUrl.h"
 #include "../Audio/PluginLocator.h"
 #include "../Library/SessionRisk.h"
@@ -539,14 +540,26 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     toEndButton.onClick = [this] { perform (Command::goToEnd); };
     rewindButton.onClick = [this] { perform (Command::rewind); };
     playButton.onClick = [this] { perform (Command::togglePlay); };
-    // 下の帯をたたんだときの再生・停止 (右のパネルのいちばん下、◀ の左)
+    // 下の帯をたたんだときの再生のボタン (右のパネルのいちばん下。帯のボタンと同じ見た目・働き)
+    for (auto* b : collapsedTransportButtons())
+    {
+        b->setFrameless (false);
+        b->setMouseClickGrabsKeyboardFocus (false);
+        b->setWantsKeyboardFocus (false);
+        addChildComponent (b);
+    }
+    collapsedToStartButton.setIconScale (0.45f);
     collapsedPlayButton.setIconScale (0.5f);
-    collapsedPlayButton.setFrameless (false);
+    collapsedToEndButton.setIconScale (0.45f);
+    collapsedForwardButton.setIconAfterText (true);
+    collapsedToStartButton.setTooltip (toStartButton.getTooltip());
     collapsedPlayButton.setTooltip (playButton.getTooltip());
-    collapsedPlayButton.setMouseClickGrabsKeyboardFocus (false);
-    collapsedPlayButton.setWantsKeyboardFocus (false);
+    collapsedToEndButton.setTooltip (toEndButton.getTooltip());
+    collapsedToStartButton.onClick = [this] { perform (Command::goToStart); };
+    collapsedRewindButton.onClick = [this] { perform (Command::rewind); };
     collapsedPlayButton.onClick = [this] { perform (Command::togglePlay); };
-    addChildComponent (collapsedPlayButton);
+    collapsedForwardButton.onClick = [this] { perform (Command::fastForward); };
+    collapsedToEndButton.onClick = [this] { perform (Command::goToEnd); };
     forwardButton.onClick = [this] { perform (Command::fastForward); };
     metronomeButton.onClick = [this] { perform (Command::toggleMetronome); };
     metronomeSoloButton.onClick = [this] { toggleMetronomeSolo(); };
@@ -846,8 +859,9 @@ void SessionScreen::applySessionToEngine()
 
 void SessionScreen::setTransportEnabled (bool enabled)
 {
-    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton,
-                                                               &collapsedPlayButton })
+    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
+        button->setEnabled (enabled);
+    for (auto* button : collapsedTransportButtons())
         button->setEnabled (enabled);
 
     // PDF のタブ譜だけのときは、下の帯のループ (A・B・繰り返す) は使えない (作者の指示 2026-12-20)。
@@ -2437,6 +2451,12 @@ void SessionScreen::updateSkipButtons()
         forwardButton.setTooltip (seconds + " 秒進む (→キー)。秒数は設定で変えられます"_jp);
         playHeading.setText ("再生"_jp, juce::dontSendNotification);
     }
+
+    // たたんだときの右のパネルの戻る・進むも同じ文字に
+    collapsedRewindButton.setButtonText (rewindButton.getButtonText());
+    collapsedForwardButton.setButtonText (forwardButton.getButtonText());
+    collapsedRewindButton.setTooltip (rewindButton.getTooltip());
+    collapsedForwardButton.setTooltip (forwardButton.getTooltip());
 }
 
 void SessionScreen::tap()
@@ -4828,21 +4848,23 @@ void SessionScreen::resized()
 
     // たたんだ下の帯を出すボタン (作者の指示): 右のパネルのいちばん下に、パネルと同じ幅の細いボタン。
     // 右のパネルを隠しているときは、パネルと一緒に隠す (作者の指示)
-    // 「◀」の左に、再生・停止のボタンだけを出す (作者の指示: たたんだら再生ボタンだけ)
-    constexpr int expandButtonHeight = 32, collapsedPlayWidth = 64, collapsedPlayGap = 8;
+    // 1行目に再生のボタン (頭へ・戻る・再生・進む・最後へ)、2行目に「◀」(作者の指示 2026-12-21)。
+    // どちらも左右の端を右のパネルのカードにそろえる (下の、カードを並べたあとで幅を決める)
+    constexpr int expandButtonHeight = 28, collapsedTransportHeight = 36, collapsedRowGap = 6;
     const bool showExpandButton = barHidden && sidePanelVisible;
     bottomExpandButton.setVisible (showExpandButton);
-    collapsedPlayButton.setVisible (showExpandButton);
+    for (auto* b : collapsedTransportButtons())
+        b->setVisible (showExpandButton);
+    juce::Rectangle<int> collapsedTransportRow;
 
     if (sidePanelVisible)
     {
         auto right = area.removeFromRight (panelWidth);
         if (showExpandButton)
         {
-            auto row = right.removeFromBottom (expandButtonHeight);
-            collapsedPlayButton.setBounds (row.removeFromLeft (collapsedPlayWidth));
-            row.removeFromLeft (collapsedPlayGap);
-            bottomExpandButton.setBounds (row);
+            bottomExpandButton.setBounds (right.removeFromBottom (expandButtonHeight));
+            right.removeFromBottom (collapsedRowGap);
+            collapsedTransportRow = right.removeFromBottom (collapsedTransportHeight);
             right.removeFromBottom (8);
         }
         auto bar = area.removeFromRight (24);   // 「>」が読める幅 (ボタンの左右の余白を引いても文字が入る)
@@ -5072,7 +5094,24 @@ void SessionScreen::resized()
         // スクロールバーがあるときと同じ位置に描く (広がった分を、文字の右の余白にする)
         if (showExpandButton)
         {
-            bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth - collapsedPlayWidth - collapsedPlayGap));
+            bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth));
+
+            // 再生のボタンの行も、カードと同じ幅に。戻る・進む (「5秒」「1小節」の文字がある) を広めに
+            auto row = collapsedTransportRow.withWidth (contentWidth);
+            constexpr int buttonGap = 6;
+            const float weights[] { 1.0f, 1.6f, 1.2f, 1.6f, 1.0f };
+            const auto usable = (float) (row.getWidth() - buttonGap * 4);
+            const auto totalWeight = std::accumulate (std::begin (weights), std::end (weights), 0.0f);
+            auto x = (float) row.getX();
+            int i = 0;
+            for (auto* b : collapsedTransportButtons())
+            {
+                const auto w = usable * weights[i] / totalWeight;
+                const auto left = juce::roundToInt (x), rightEdge = juce::roundToInt (x + w);
+                b->setBounds (left, row.getY(), rightEdge - left, row.getHeight());
+                x += w + (float) buttonGap;
+                ++i;
+            }
             const auto narrowWidth = right.getWidth() - sideScroll.getScrollBarThickness() - 2;
             bottomExpandButton.getProperties().set ("textRightInset", contentWidth - narrowWidth);
             bottomExpandButton.repaint();
