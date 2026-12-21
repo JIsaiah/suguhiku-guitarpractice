@@ -82,6 +82,10 @@ public:
     bool getBottomBarCollapsed() const;
     void setBottomBarCollapsed (bool collapsed);
 
+    // 練習画面の右のパネルを出しているか (「>」「<」)。どのセッションでも同じにする (作者の指示 2026-12-21)
+    bool getSidePanelVisible() const;
+    void setSidePanelVisible (bool visible);
+
     // 一覧画面で最後に開いていたタブ (0: セッション、1: セットリスト。setlist-mode.md 4.1)
     int getLibraryTab() const noexcept { return libraryTab; }
     void setLibraryTab (int tab);

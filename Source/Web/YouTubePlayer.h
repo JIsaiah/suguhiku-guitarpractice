@@ -50,6 +50,9 @@ public:
     // 動画のまわり (16:9 の枠の外) の色と、案内の文字 (読み込めないときなど) の色。
     // 覚えておき、ページを読み込み直したときにも送る
     void setBackground (juce::Colour colour, juce::Colour text);
+    // 右のパネルを出す「<」を、動画の右端に重ねて出すか (右のパネルを隠して、動画を左右いっぱいに出しているとき)。
+    // 押すと onShowPanel。変わったときだけ送り、ページを読み込み直したときにも送る
+    void setPanelButtonShown (bool shown);
     void warmUp();   // 音を消して一瞬だけ再生して止め、動画の読み込みを済ませる (再生を始めたときの待ちを無くす)
 
     //==== 状態 ====
@@ -64,6 +67,7 @@ public:
     std::function<void()> onApiReady;                        // 準備完了 (時間の計測用)
     std::function<void (const juce::String& key)> onKey;     // ページの上で押された再生の操作キー
     std::function<void()> onClicked;                         // 動画を (左のボタンだけで) クリックした
+    std::function<void()> onShowPanel;                       // 動画の上の「<」(右のパネルを出す) を押した
 
     void resized() override;
 
@@ -72,6 +76,7 @@ public:
 
 private:
     bool cursorHidden = false;
+    bool panelButtonShown = false;
     std::optional<std::pair<juce::Colour, juce::Colour>> background;   // setBackground で決めた色 (まだなら、ページの CSS の色のまま)
     void handleEvent (const juce::var& event);
     void send (const juce::var& command);

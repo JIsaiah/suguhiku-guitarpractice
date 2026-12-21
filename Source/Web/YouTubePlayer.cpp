@@ -140,6 +140,12 @@ void YouTubePlayer::showCountdown (int number, const juce::String& caption)
     send (makeCommand ("countdown", { { "number", number }, { "caption", caption } }));
 }
 
+void YouTubePlayer::setPanelButtonShown (bool shown)
+{
+    if (shown != std::exchange (panelButtonShown, shown))
+        send (makeCommand ("panelButton", { { "shown", shown } }));
+}
+
 void YouTubePlayer::setBackground (juce::Colour colour, juce::Colour text)
 {
     background = std::make_pair (colour, text);
@@ -167,6 +173,8 @@ void YouTubePlayer::handleEvent (const juce::var& event)
         state.pageReady = true;
         if (background.has_value())
             setBackground (background->first, background->second);
+        if (panelButtonShown)
+            send (makeCommand ("panelButton", { { "shown", true } }));
         return;
     }
 
@@ -182,6 +190,13 @@ void YouTubePlayer::handleEvent (const juce::var& event)
     {
         if (onKey != nullptr)
             onKey (event["key"].toString());
+        return;
+    }
+
+    if (type == "showPanel")
+    {
+        if (onShowPanel != nullptr)
+            onShowPanel();
         return;
     }
 

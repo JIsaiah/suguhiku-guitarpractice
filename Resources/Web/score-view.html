@@ -225,11 +225,14 @@
   //   切: alphaTab の標準 (音符の多い小節ほど広い)
   //   入: すべての小節を同じ比率 (displayScale = 1) にし、1段に並べる小節の数を固定する (UseModelLayout)
   let equalBars = false;
+  let layoutPerRow = 0;   // 今の1段の小節の数 (同じ幅のとき。幅が変わって数が変わったら描き直す)
+  // 1小節 300px くらいを目安に (狭いと、音符の多い小節で数字が重なる)
+  function barsPerRow() { return Math.max(2, Math.min(6, Math.floor(scroller.clientWidth / 300))); }
   function applyLayout() {
     if (!api) return;
     if (score && equalBars) {
-      // 1小節 300px くらいを目安に (狭いと、音符の多い小節で数字が重なる)
-      const perRow = Math.max(2, Math.min(6, Math.floor(scroller.clientWidth / 300)));
+      const perRow = barsPerRow();
+      layoutPerRow = perRow;
       score.defaultSystemsLayout = perRow; score.systemsLayout = [];
       for (const mb of score.masterBars) mb.displayScale = 1;
       for (const t of score.tracks) {
@@ -549,6 +552,21 @@
     }
     return y + left;
   }
+
+  // 小節を同じ幅にしているとき: 1段の小節の数は、読み込んだときの幅で決まる。
+  // 読み込んだあとで枠が狭くなる (右のパネルが出る・ウィンドウを小さくする) と、広いときの数のまま
+  // 縮めて描かれ、小節が細くなっていた (作者の報告)。幅が変わって数が変わったら、決め直して描き直す
+  let layoutResizeTimer = 0;
+  window.addEventListener("resize", function () {
+    if (!api || !score || !equalBars || pdfDoc) return;
+    clearTimeout(layoutResizeTimer);
+    layoutResizeTimer = setTimeout(function () {
+      if (score && equalBars && scroller.clientWidth > 0 && barsPerRow() !== layoutPerRow) {
+        applyLayout();
+        api.render();
+      }
+    }, 250);
+  });
 
   let pdfResizeTimer = 0;
   window.addEventListener("resize", function () {
@@ -952,7 +970,8 @@
 
   // 再生の操作キーは、タブ譜の上で押してもアプリに渡す (WebView がキーを受け取ってしまうため)
   document.addEventListener("keydown", function (e) {
-    if (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Enter" || e.code === "Home") {
+    if (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Enter" || e.code === "Home"
+        || e.code === "Escape") {
       e.preventDefault();   // スペースでページがスクロールしないように
       send("key", { key: e.code });
     }

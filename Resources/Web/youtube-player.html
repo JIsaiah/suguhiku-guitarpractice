@@ -41,12 +41,21 @@
   #countdown .caption { margin-top: 16px; font-size: 26px; font-weight: 700; color: #fff; text-align: center;
                         text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
   #countdown .hint { margin-top: 8px; font-size: 15px; color: rgba(255, 255, 255, 0.85); }
+  /* 右のパネルを出すボタン「<」(作者の指示 2026-12-21)。右のパネルを隠して、動画を左右いっぱいに出しているとき、
+     動画のまわりの余白の上 (右端の真ん中) に重ねる。ふだんは薄く、マウスを乗せるとはっきり出す。押すとアプリに知らせる */
+  #panelButton { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 50; display: none;
+                 width: 24px; height: 64px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.35); border-right: 0;
+                 border-radius: 6px 0 0 6px; background: rgba(40, 42, 46, 0.85); color: #e6e8eb;
+                 font-family: var(--font-ui); font-size: 14px; cursor: pointer; opacity: 0.35; transition: opacity 0.15s; }
+  #panelButton:hover { opacity: 1; }
+  #panelButton.shown { display: block; }
 </style>
 </head>
 <body>
 <div id="message">YouTube を準備しています…</div>
 <div id="player"></div>
 <div id="shield"></div>
+<button id="panelButton" title="右のパネルを出す">&lt;</button>
 
 <div id="countdown"><div class="number"></div><div class="caption"></div><div class="hint">▶ をもう一度押すと、すぐに始めます</div></div>
 <script>
@@ -104,6 +113,7 @@
         document.body.style.background = cmd.colour;
         document.body.style.color = cmd.text;
         break;
+      case "panelButton": document.getElementById("panelButton").classList.toggle("shown", !!cmd.shown); break;
       case "seek":   if (playerReady) seek(Math.max(0, cmd.seconds)); break;
       case "rate":   if (playerReady) player.setPlaybackRate(cmd.rate); break;
       case "volume": volume = cmd.volume; if (playerReady && !warming) { player.unMute(); player.setVolume(volume); } break;
@@ -194,7 +204,8 @@
   // 再生の操作キーは、アプリに渡す。
   // ※ 動画 (YouTube の枠の中) をクリックした直後は、キーが YouTube に届き、ここでは受け取れない
   document.addEventListener("keydown", function (e) {
-    if (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Enter" || e.code === "Home") {
+    if (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Enter" || e.code === "Home"
+        || e.code === "Escape") {
       e.preventDefault();
       send("key", { key: e.code });
     }
@@ -221,6 +232,10 @@
   }, true);
   document.getElementById("shield").addEventListener("click", function (e) {
     if (!otherButtons && e.button === 0) send("clicked");
+  });
+
+  document.getElementById("panelButton").addEventListener("click", function (e) {
+    if (e.button === 0) send("showPanel");
   });
 
   document.addEventListener("DOMContentLoaded", function () { send("pageReady"); });

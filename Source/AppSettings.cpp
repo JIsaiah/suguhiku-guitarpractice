@@ -75,6 +75,16 @@ void AppSettings::setBottomBarCollapsed (bool collapsed)
     file.setValue ("bottomBarCollapsed", collapsed);
 }
 
+bool AppSettings::getSidePanelVisible() const
+{
+    return file.getBoolValue ("sidePanelVisible", true);
+}
+
+void AppSettings::setSidePanelVisible (bool visible)
+{
+    file.setValue ("sidePanelVisible", visible);   // ボタンを押したときだけ変わるので、知らせは出さない
+}
+
 void AppSettings::setScoreEqualBars (bool equal)
 {
     // 練習画面のトグルで変えるだけなので、知らせは出さずに保存する

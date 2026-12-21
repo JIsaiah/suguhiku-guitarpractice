@@ -116,6 +116,13 @@ private:
     void recordLength (double seconds);   // 音源の長さが分かったときに記録する (セットリストの合計時間用)
     void requestBackToList();
     void setStatus (const juce::String& text);
+    // Esc: チューナーを閉じる。それ以外は、0.5 秒のうちに 2 回押すと一覧に戻る (作者の指示 2026-12-21)
+    void handleEscape();
+    double lastEscapeMs = -1.0e9;
+    static constexpr double escapeTwiceMs = 500.0;
+    void clearOldStatus (double nowMs);   // 状態の文字を、出してから statusShowMs たったら消す (タイマーから)
+    double statusShownAtMs = 0.0;
+    static constexpr double statusShowMs = 3000.0;
     void applyAppSettings();
     void toggleSidePanel();
     void placeWebViews();
@@ -173,6 +180,9 @@ private:
     void handlePageKey (const juce::String& key);   // WebView (タブ譜・動画) の上で押されたキー
     void toggleSwap();
     bool isSwapped() const noexcept { return session.videoInMainArea && hasSource(); }   // 音源 (動画) を左の大きな枠に出しているか
+    // 右のパネルを隠して、YouTube の動画を左の大きな枠に出しているか。このときは動画を右端まで広げ、
+    // 右のパネルを出す「<」は、動画のページの中 (右端の余白の上) に重ねて出す (作者の指示 2026-12-21)
+    bool videoFillsWidth() const noexcept { return ! sidePanelVisible && isSwapped() && isYouTube() && ! pluginCard.isMainOpen(); }
     void updateSwapUi();
     void renameSession (const juce::String& newTitle);
     void toggleSourceMute();
@@ -227,6 +237,8 @@ private:
     bool bottomBarCollapsed = false;
     FoldAnimation bottomFold { *this, 220.0 };   // 1 = 帯が出ている、0 = 右へたたんだ
     juce::TextButton bottomCollapseButton, bottomExpandButton;   // 帯の右上の ▶ / たたんだあと右のパネルの下の「◀ 下の帯を出す」
+    // たたんだあと「◀」の左に出す再生・停止のボタン (作者の指示: たたんでも再生だけは押せるように)。帯の playButton と同じ働き
+    IconButton collapsedPlayButton { Icons::play };
     void toggleBottomBar();
     bool isBottomBarHidden() const noexcept { return bottomBarCollapsed && ! bottomFold.isAnimating(); }
     // 動いている間は画面全体を並べ直さず、帯の中の部品をずらして帯の場所だけ描き直す (1コマを軽くする)
@@ -239,7 +251,6 @@ private:
     bool hasLeadTab() const noexcept    { return session.scorePath.isNotEmpty() && session.leadTrack >= 0; }
     bool hasBackingTab() const noexcept { return session.scorePath.isNotEmpty() && session.backingTrack >= 0; }
     void applyGuitarGain();   // ミキサーの「ギター」の値とミュートを、エンジンに送る
-    void showComingSoon (const juce::String& what);   // まだ作っていない機能のボタン (説明)
 
     //==== リード・バッキング (1つのセッションで2つのタブ譜。作者の指示) ====
     void setUpParts();                         // タブ譜を読み込んだあとに、リード・バッキングのトラックを決める
@@ -411,7 +422,6 @@ private:
 
     // 上部: チューナー
     IconButton tunerButton { Icons::tuner };   // チューナー (音叉のアイコン。作者の指示)
-    IconButton helpButton { Icons::help };   // 「?」(画面の説明。機能はまだ)
 
     // タブ譜の上の左: リード・バッキングの切り替え (作者のレイアウト。機能はまだ)
     RightClickableButton leadButton, backingButton;   // 右クリックで「トラックを選び直す」

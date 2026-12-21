@@ -67,11 +67,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     titleLabel.onTextChange = [this] { renameSession (titleLabel.getText()); };
     titleLabel.onEditorHide = [this] { grabKeyboardFocus(); };
     statusLabel.setJustificationType (juce::Justification::centredRight);
-
-    // 「?」(画面の説明)。機能はまだなので、押すと「準備中」
-    helpButton.setTooltip ("画面の説明 (準備中)"_jp);
-    helpButton.setIconScale (0.6f);
-    helpButton.onClick = [this] { showComingSoon ("画面の説明"_jp); };
+    // 右上の「?」(画面の説明。準備中だった) は消した (作者の指示 2026-12-21)
 
     // タブ譜の上の左: リード・バッキング。タブ譜のギターのトラックを切り替える (右クリックでトラックを選び直す)
     leadButton.setButtonText ("リード"_jp);
@@ -185,6 +181,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     youtube.onKey = [this] (const juce::String& key) { handlePageKey (key); };
     // 動画表示 (入れ替え中) で、動画を押すと再生・停止 (作者の指示)。再生ボタンと同じ (1回目はカウントダウン)
     youtube.onClicked = [this] { if (isSwapped()) perform (Command::togglePlay); grabKeyboardFocus(); };
+    youtube.onShowPanel = [this] { if (! sidePanelVisible) toggleSidePanel(); grabKeyboardFocus(); };
     applyVideoBackground();   // テーマに合わせた動画のまわりの色 (テーマを変えたときは lookAndFeelChanged でも)
     scoreView.onClicked = [this] { if (isSwapped()) perform (Command::togglePlay); };
     timeline.onSeek = [this] (double seconds) { if (sourceReady) seekTo (seconds); };
@@ -200,6 +197,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
         resized();
     };
     sidePanelButton.setTooltip ("右のパネルを隠す・出す"_jp);
+    sidePanelVisible = settings.getSidePanelVisible();   // どのセッションでも同じ (アプリの設定に覚える)
     sidePanelButton.onClick = [this] { toggleSidePanel(); };
 
     //==== 右: 音源 ====
@@ -541,6 +539,14 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     toEndButton.onClick = [this] { perform (Command::goToEnd); };
     rewindButton.onClick = [this] { perform (Command::rewind); };
     playButton.onClick = [this] { perform (Command::togglePlay); };
+    // 下の帯をたたんだときの再生・停止 (右のパネルのいちばん下、◀ の左)
+    collapsedPlayButton.setIconScale (0.5f);
+    collapsedPlayButton.setFrameless (false);
+    collapsedPlayButton.setTooltip (playButton.getTooltip());
+    collapsedPlayButton.setMouseClickGrabsKeyboardFocus (false);
+    collapsedPlayButton.setWantsKeyboardFocus (false);
+    collapsedPlayButton.onClick = [this] { perform (Command::togglePlay); };
+    addChildComponent (collapsedPlayButton);
     forwardButton.onClick = [this] { perform (Command::fastForward); };
     metronomeButton.onClick = [this] { perform (Command::toggleMetronome); };
     metronomeSoloButton.onClick = [this] { toggleMetronomeSolo(); };
@@ -637,7 +643,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     };
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &backButton, &saveButton, &settingsButton, &titleLabel, &artistLabel, &statusLabel, &helpButton,
+             &backButton, &saveButton, &settingsButton, &titleLabel, &artistLabel, &statusLabel,
              &leadButton, &backingButton,
              &positionLabel, &scoreChooseButton, &scoreRemoveButton, &swapButton, &scoreView, &timeline,
              &splitter, &sidePanelButton,
@@ -788,6 +794,8 @@ SessionScreen::~SessionScreen()
 
     youtube.onKey = nullptr;
     youtube.onClicked = nullptr;
+    youtube.onShowPanel = nullptr;
+    youtube.setPanelButtonShown (false);
     scoreViewer.onLoaded = nullptr;
     scoreViewer.onError = nullptr;
     scoreViewer.onBarClicked = nullptr;
@@ -838,7 +846,8 @@ void SessionScreen::applySessionToEngine()
 
 void SessionScreen::setTransportEnabled (bool enabled)
 {
-    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
+    for (auto* button : std::initializer_list<juce::Button*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton,
+                                                               &collapsedPlayButton })
         button->setEnabled (enabled);
 
     // PDF のタブ譜だけのときは、下の帯のループ (A・B・繰り返す) は使えない (作者の指示 2026-12-20)。
@@ -2075,6 +2084,14 @@ void SessionScreen::requestBackToList()
 void SessionScreen::setStatus (const juce::String& text)
 {
     statusLabel.setText (text, juce::dontSendNotification);
+    statusShownAtMs = juce::Time::getMillisecondCounterHiRes();
+}
+
+// 右上の状態の文字 (操作の反応) は、3 秒たったら消す (作者の指示 2026-12-21)。タイマーから
+void SessionScreen::clearOldStatus (double nowMs)
+{
+    if (statusLabel.getText().isNotEmpty() && nowMs - statusShownAtMs >= statusShowMs)
+        statusLabel.setText ({}, juce::dontSendNotification);
 }
 
 //==============================================================================
@@ -2102,8 +2119,7 @@ void SessionScreen::perform (Command command)
 
 bool SessionScreen::keyPressed (const juce::KeyPress& key)
 {
-    // Esc: チューナーを閉じる (作者の指示)
-    if (key == juce::KeyPress::escapeKey && tunerPanel != nullptr) { perform (Command::toggleTuner); return true; }
+    if (key == juce::KeyPress::escapeKey) { handleEscape(); return true; }
     if (key == juce::KeyPress::spaceKey)  { perform (Command::togglePlay); return true; }
     if (key == juce::KeyPress::returnKey) { perform (Command::tapTempo); return true; }
     if (key == juce::KeyPress::leftKey)   { perform (Command::rewind); return true; }
@@ -2115,6 +2131,28 @@ bool SessionScreen::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('y', juce::ModifierKeys::ctrlModifier, 0)
         || key == juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)) { scoreViewer.redoEdit(); return true; }
     return false;
+}
+
+void SessionScreen::handleEscape()
+{
+    // チューナーを開いているときは閉じるだけ (作者の指示)
+    if (tunerPanel != nullptr)
+    {
+        lastEscapeMs = -1.0e9;
+        perform (Command::toggleTuner);
+        return;
+    }
+
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastEscapeMs <= escapeTwiceMs)
+    {
+        lastEscapeMs = -1.0e9;
+        perform (Command::backToList);   // 未保存なら、いつもどおり保存するか聞く
+        return;
+    }
+
+    lastEscapeMs = now;
+    setStatus ("もう一度 Esc で一覧に戻ります"_jp);
 }
 
 void SessionScreen::togglePlay()
@@ -2333,13 +2371,20 @@ void SessionScreen::updatePlayButton()
     // カウントダウン中は残りの秒数を出す (押すと中止)
     if (countdown.isCountingDown())
     {
-        playButton.setIcon (nullptr);
-        playButton.setButtonText (juce::String (countdown.getDisplayNumber (juce::Time::getMillisecondCounterHiRes())) + "…"_jp);
+        const auto text = juce::String (countdown.getDisplayNumber (juce::Time::getMillisecondCounterHiRes())) + "…"_jp;
+        for (auto* b : { &playButton, &collapsedPlayButton })
+        {
+            b->setIcon (nullptr);
+            b->setButtonText (text);
+        }
     }
     else
     {
-        playButton.setIcon (isTransportPlaying() ? Icons::pause : Icons::play);
-        playButton.setButtonText ({});
+        for (auto* b : { &playButton, &collapsedPlayButton })
+        {
+            b->setIcon (isTransportPlaying() ? Icons::pause : Icons::play);
+            b->setButtonText ({});
+        }
     }
 }
 
@@ -3072,6 +3117,7 @@ void SessionScreen::handlePageKey (const juce::String& key)
     else if (key == "Home")       perform (Command::goToStart);
     else if (key == "ArrowRight") perform (Command::fastForward);
     else if (key == "Enter")      perform (Command::tapTempo);
+    else if (key == "Escape")     handleEscape();
 
     // タブ譜の編集中は、キーをページに残す (数字キーで続けて編集できるように)
     if (! scoreViewer.isEditing())
@@ -3844,11 +3890,6 @@ void SessionScreen::toggleVideoCard()
     resized();
 }
 
-void SessionScreen::showComingSoon (const juce::String& what)
-{
-    setStatus (what + "は準備中です"_jp);
-}
-
 void SessionScreen::applySourceGain()
 {
     // ミュートしても、スライダーの値 (session.mixSource) は変えない。解除すると元の音量に戻る
@@ -4356,6 +4397,7 @@ void SessionScreen::timerCallback()
     if (loading)
         updateLoading();
     updateScoreOnly (juce::Time::getMillisecondCounterHiRes());
+    clearOldStatus (juce::Time::getMillisecondCounterHiRes());
     const auto position = getPosition();
     const auto length = getLength();
     const auto playing = isTransportPlaying();
@@ -4489,6 +4531,7 @@ void SessionScreen::applyVideoBackground()
 void SessionScreen::toggleSidePanel()
 {
     sidePanelVisible = ! sidePanelVisible;
+    settings.setSidePanelVisible (sidePanelVisible);
     sidePanelButton.setButtonText (sidePanelVisible ? ">" : "<");
     resized();
 }
@@ -4565,6 +4608,7 @@ void SessionScreen::placeWebViews()
         youtube.placeOver (videoTarget);
     else
         youtube.hide();
+    youtube.setPanelButtonShown (videoFillsWidth());
 
     if (session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile() && canShow && scoreTargetVisible)
         scoreViewer.placeOver (scoreTarget);
@@ -4616,8 +4660,6 @@ void SessionScreen::resized()
     saveButton.setBounds (top.removeFromRight (44));    // 正方形のアイコン (設定と同じ。作者の指示)
     top.removeFromRight (8);
     tunerButton.setBounds (top.removeFromRight (44));
-    top.removeFromRight (12);
-    helpButton.setBounds (top.removeFromRight (40).withSizeKeepingCentre (40, 40));
     top.removeFromRight (12);
 
     // 曲名は文字の幅だけ取り、その右にアーティスト名。残りに状態 (「保存しました」など) を右寄せで出す
@@ -4786,19 +4828,25 @@ void SessionScreen::resized()
 
     // たたんだ下の帯を出すボタン (作者の指示): 右のパネルのいちばん下に、パネルと同じ幅の細いボタン。
     // 右のパネルを隠しているときは、パネルと一緒に隠す (作者の指示)
-    constexpr int expandButtonHeight = 28;
+    // 「◀」の左に、再生・停止のボタンだけを出す (作者の指示: たたんだら再生ボタンだけ)
+    constexpr int expandButtonHeight = 32, collapsedPlayWidth = 64, collapsedPlayGap = 8;
     const bool showExpandButton = barHidden && sidePanelVisible;
     bottomExpandButton.setVisible (showExpandButton);
+    collapsedPlayButton.setVisible (showExpandButton);
 
     if (sidePanelVisible)
     {
         auto right = area.removeFromRight (panelWidth);
         if (showExpandButton)
         {
-            bottomExpandButton.setBounds (right.removeFromBottom (expandButtonHeight));
+            auto row = right.removeFromBottom (expandButtonHeight);
+            collapsedPlayButton.setBounds (row.removeFromLeft (collapsedPlayWidth));
+            row.removeFromLeft (collapsedPlayGap);
+            bottomExpandButton.setBounds (row);
             right.removeFromBottom (8);
         }
         auto bar = area.removeFromRight (24);   // 「>」が読める幅 (ボタンの左右の余白を引いても文字が入る)
+        sidePanelButton.setVisible (true);
         splitter.setBounds (bar);
         sidePanelButton.setBounds (bar.withSizeKeepingCentre (24, 64));
 
@@ -5024,7 +5072,7 @@ void SessionScreen::resized()
         // スクロールバーがあるときと同じ位置に描く (広がった分を、文字の右の余白にする)
         if (showExpandButton)
         {
-            bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth));
+            bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth - collapsedPlayWidth - collapsedPlayGap));
             const auto narrowWidth = right.getWidth() - sideScroll.getScrollBarThickness() - 2;
             bottomExpandButton.getProperties().set ("textRightInset", contentWidth - narrowWidth);
             bottomExpandButton.repaint();
@@ -5043,8 +5091,14 @@ void SessionScreen::resized()
                 sideScroll.setViewPosition (0, juce::jmax (0, juce::jmin (cardArea.getY(), cardArea.getBottom() - view.getHeight())));
         }
     }
+    else if (videoFillsWidth())
+    {
+        // 動画を右端まで広げる。「<」は動画のページの中に出す (placeWebViews)
+        sidePanelButton.setVisible (false);
+    }
     else
     {
+        sidePanelButton.setVisible (true);
         sidePanelButton.setBounds (area.removeFromRight (24).withSizeKeepingCentre (24, 64));
         area.removeFromRight (6);
     }

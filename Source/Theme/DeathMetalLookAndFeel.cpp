@@ -158,6 +158,18 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
 void AppLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool highlighted, bool down)
 {
     const auto inset = (int) button.getProperties().getWithDefault ("textRightInset", 0);
+
+    // 1文字のボタン (右のパネルの「>」「<」など) は、縮めたり「…」にしたりせず、そのまま真ん中に描く。
+    // 幅の狭いボタンでは、JUCE の左右の余白を引くと文字が入らないと見なされ、「…」になっていた (文字を大きくしたとき)
+    if (inset <= 0 && button.getButtonText().length() == 1)
+    {
+        g.setFont (getTextButtonFont (button, button.getHeight()));
+        const auto colourId = button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+        g.setColour (button.findColour (colourId).withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.5f));
+        g.drawText (button.getButtonText(), button.getLocalBounds(), juce::Justification::centred, false);
+        return;
+    }
+
     if (inset <= 0)
     {
         juce::LookAndFeel_V4::drawButtonText (g, button, highlighted, down);

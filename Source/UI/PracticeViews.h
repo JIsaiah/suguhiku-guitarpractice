@@ -640,12 +640,12 @@ private:
         g.drawFittedText ("左右で調整 (Shift で細かく・端で止めると先へ)・離すと移動"_jp, timeArea, juce::Justification::centredRight, 1);
     }
 
-    // 目印 (小さな下向きの三角): メトロノームの開始位置
+    // 目印 (小さな下向きの三角): メトロノームの開始位置。グレーで薄く (作者の指示 2026-12-21。目立ちすぎないように)
     void drawMarker (juce::Graphics& g, float x, float barTop) const
     {
         juce::Path triangle;
         triangle.addTriangle (x - 5.0f, barTop - 9.0f, x + 5.0f, barTop - 9.0f, x, barTop - 1.0f);
-        g.setColour (findColour (ThemeColourIds::good));
+        g.setColour (findColour (ThemeColourIds::textMuted).withMultipliedAlpha (0.55f));
         g.fillPath (triangle);
     }
 
