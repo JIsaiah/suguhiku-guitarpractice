@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <vector>
 #include "Session.h"
@@ -82,6 +83,20 @@ private:
     bool saveImpl (Session& session, bool markTrusted);
     // アプリが自動で書き直す: 書く前に「この PC のもの」だったときだけ、書いたあとも「この PC のもの」にする
     bool rewriteKeepingTrust (const juce::File& from, const juce::File& to, const juce::String& text);
+
+    // 一覧のために読んだファイルの中身を覚えておく (一覧を出すたびに、全部のファイルを読み直さないように)。
+    // ファイルの更新日時と大きさが同じなら、前に読んだものを使う。このクラスが書き換えたときは、必ず忘れる
+    // (ID を付けたときなどは、書き換えたあとに更新日時を元に戻すので、日時だけでは変わったことが分からないため)。
+    // 返すものは読むだけに使う (書き換えると、覚えているものも変わってしまう)
+    juce::var parseForListing (const juce::File& file) const;
+    void forgetParsed (const juce::File& file) const { parsedFiles.erase (file.getFullPathName()); }
+    struct ParsedFile
+    {
+        juce::Time modified;
+        juce::int64 size = 0;
+        juce::var parsed;
+    };
+    mutable std::map<juce::String, ParsedFile> parsedFiles;
 
     juce::File directory;
     SessionTrust trust;

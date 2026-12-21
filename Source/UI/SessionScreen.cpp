@@ -1,4 +1,5 @@
 #include "SessionScreen.h"
+#include "../TimingLog.h"
 #include "AppDialog.h"
 #include "../Platform/MouseState.h"
 #include "../Model/TonePresets.h"
@@ -716,6 +717,14 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     setTransportEnabled (false);  // 音源の読み込みが終わってから有効にする
 
+    // VST は、練習画面が出てから作る (releasePluginCreation)。それまでは、読み込みを頼むだけで作らない
+    engine.holdPluginCreation (true);
+    juce::Timer::callAfterDelay (pluginCreationMaxHoldMs, [safe = juce::Component::SafePointer (this)]
+    {
+        if (safe != nullptr)
+            safe->releasePluginCreation();
+    });
+
     applySessionToEngine();
     loadDriveTone();   // 「歪み」の音色 (同梱)。一度読み込めば、ほかの曲を開いても読み込み直さない
     updatePartButtons();
@@ -754,6 +763,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 SessionScreen::~SessionScreen()
 {
     settings.removeChangeListener (this);
+    engine.holdPluginCreation (false);   // 出る前に閉じたときも、待たせたままにしない
 
     if (isYouTube())
     {
@@ -873,7 +883,8 @@ void SessionScreen::loadSource()
 
     setStatus ("音源を読み込み中…"_jp);
 
-    engine.loadSourceAsync (file, [safe = juce::Component::SafePointer (this)] (bool succeeded, const juce::String& error)
+    // 再生を始める位置 (音源の開始位置) のところから展開し、そこができたらすぐ再生できるようにする (残りは展開しながら)
+    engine.loadSourceAsync (file, getPlayStart(), [safe = juce::Component::SafePointer (this)] (bool succeeded, const juce::String& error)
     {
         if (safe == nullptr || ! safe->isLocalSource())
             return;
@@ -3800,6 +3811,8 @@ void SessionScreen::updateLoading()
         loading = false;
         loadingOverlay.setVisible (false);
         placeWebViews();   // 隠していたタブ譜・動画を出す
+        releasePluginsAfterPaint = true;   // 画面を描いたら VST を作り始める (paint)
+        repaint();
         return;
     }
 
@@ -4481,9 +4494,27 @@ void SessionScreen::toggleSidePanel()
 }
 
 //==============================================================================
+void SessionScreen::releasePluginCreation()
+{
+    if (std::exchange (pluginCreationReleased, true))
+        return;
+
+    TimingLog::mark ("VST: 練習画面が出るまで待った"_jp, loadingStartedMs);
+    engine.holdPluginCreation (false);
+}
+
 void SessionScreen::paint (juce::Graphics& g)
 {
     g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+
+    // 「読み込み中…」を消した練習画面を描いた: 次のメッセージで VST を作り始める
+    // (描いている途中で作り始めると、作り終えるまで画面に出ないため、描き終えてから)
+    if (std::exchange (releasePluginsAfterPaint, false))
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr)
+                safe->releasePluginCreation();
+        });
 
     // 右のパネルの区切りごとに面を描く (影は使わない)
     for (const auto& card : sideCards)

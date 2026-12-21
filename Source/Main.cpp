@@ -14,6 +14,7 @@
 #include "UI/RenderingMode.h"
 #include "UI/MainComponent.h"
 #include "UI/Icons.h"
+#include "TimingLog.h"
 
 class GuitarPracticeApplication final : public juce::JUCEApplication
 {
@@ -28,6 +29,7 @@ public:
         // 開発用の起動では、作者の動作ログに書かない
         if (commandLine.contains (DevSnapshots::commandLineFlag) || commandLine.contains (DevAudioCheck::pluginWindowTestFlag)
             || commandLine.contains (DevAudioCheck::pluginSlotsTestFlag)
+            || commandLine.contains (DevAudioCheck::sourceLoadTestFlag)
             || commandLine.contains (DevAudioCheck::commandLineFlag))
             AppLog::setEnabled (false);
 
@@ -57,6 +59,13 @@ public:
             return;
         }
 
+        // 開発用: ローカル音源を少しずつ展開する読み込みを確かめて終わる (DevAudioCheck.h)
+        if (commandLine.contains (DevAudioCheck::sourceLoadTestFlag))
+        {
+            devTest = DevAudioCheck::startSourceLoadTest (commandLine, [this] { quit(); });
+            return;
+        }
+
         // 開発用: プラグインのスロット (VST の複数プリセット) を確かめて終わる (DevAudioCheck.h)
         if (commandLine.contains (DevAudioCheck::pluginSlotsTestFlag))
         {
@@ -68,6 +77,15 @@ public:
         if (commandLine.contains (DevAudioCheck::pluginWindowTestFlag))
         {
             devTest = DevAudioCheck::startPluginWindowTest (commandLine, [this] { quit(); });
+            return;
+        }
+
+        // 開発用: 起動の各段の時間を測って終わる (DevAudioCheck.h)
+        if (commandLine.contains (DevAudioCheck::startupTimingFlag))
+        {
+            AppLog::setEnabled (false);
+            DevAudioCheck::runStartupTiming (commandLine);
+            quit();
             return;
         }
 
@@ -91,6 +109,15 @@ public:
         juce::ignoreUnused (commandLine);
        #endif
 
+        // 起動の各段の時間 (timing.log。Debug だけ)。「1. 起動 → 一覧の表示」のうち、どこに時間がかかっているかを見る
+        auto stepStart = TimingLog::now();
+        TimingLog::mark ("1a. プロセスの開始 → アプリの処理の開始"_jp, TimingLog::processStart());
+        const auto step = [&stepStart] (const juce::String& label)
+        {
+            TimingLog::mark (label, stepStart);
+            stepStart = TimingLog::now();
+        };
+
         // 動作ログ: 前回が正しく終わったかを記録し、落ちたときに場所を書くようにする
         AppLog::noteStart (getApplicationVersion());
         CrashLog::install();
@@ -102,12 +129,15 @@ public:
         options.osxLibrarySubFolder = "Application Support";
         properties.setStorageParameters (options);
 
-        // 見た目 (通常／デスメタル)。既定のフォント「Yu Gothic UI」の設定も、通常モードの LookAndFeel が持つ
+        // 見た目 (通常／デスメタル)。既定のフォント「Meiryo UI」の設定も、通常モードの LookAndFeel が持つ
         themeManager = std::make_unique<ThemeManager> (*properties.getUserSettings());
         appSettings = std::make_unique<AppSettings> (*properties.getUserSettings());
+        step ("1b. 動作ログ・設定・テーマ"_jp);
 
+        // オーディオデバイスは、一覧を描いたあとで開く (openAudioDevice)。ASIO は開くのに 0.5 秒ほどかかり、
+        // 前はその間、ウィンドウが出なかった。デバイスが無い・まだ開いていないときも、アプリは動くように作ってある
         audioEngine = std::make_unique<AudioEngine>();
-        audioEngine->initialise (properties.getUserSettings()->getXmlValue (audioDeviceKey).get());
+        step ("1c. オーディオエンジンを作る"_jp);
 
         // ドキュメントの保存先の名前を「GuitarPractice」から「suguhiku」に変える (前のフォルダしか無いときだけ。AppPaths.h)
         switch (AppPaths::migrateDocumentsFolder())
@@ -125,8 +155,25 @@ public:
         sessionStore = std::make_unique<SessionStore>();
         sessionLibrary = std::make_unique<SessionLibrary> (*sessionStore);   // 走査は一覧画面を出すときに行う
         setlistStore = std::make_unique<SetlistStore>();
+        step ("1d. 保存先の確認・セッションの記録"_jp);
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), *audioEngine, *sessionLibrary, *setlistStore,
-                                                   *themeManager, *appSettings);
+                                                   *themeManager, *appSettings, [this] { openAudioDevice(); });
+        step ("1e. ウィンドウを作る"_jp);
+
+        // 一覧が描かれないとき (ウィンドウが最小化されているなど) も、少し後には開く
+        juce::Timer::callAfterDelay (2000, [this] { openAudioDevice(); });
+    }
+
+    // オーディオデバイスを開く (1回だけ)。一覧を描いたあと、または起動から 2 秒後の早いほう
+    void openAudioDevice()
+    {
+        if (audioDeviceOpened || audioEngine == nullptr)
+            return;
+
+        audioDeviceOpened = true;
+        const auto start = TimingLog::now();
+        audioEngine->initialise (properties.getUserSettings()->getXmlValue (audioDeviceKey).get());
+        TimingLog::mark ("1f. オーディオデバイスを開く (一覧を描いたあと)"_jp, start);
     }
 
     void shutdown() override
@@ -137,8 +184,10 @@ public:
         if (audioEngine == nullptr)   // --render-logos で起動したとき
             return;
 
-        if (auto state = audioEngine->createDeviceState())
-            properties.getUserSettings()->setValue (audioDeviceKey, state.get());
+        // まだ開いていなければ (起動してすぐ閉じた)、保存してある設定をそのまま残す
+        if (audioDeviceOpened)
+            if (auto state = audioEngine->createDeviceState())
+                properties.getUserSettings()->setValue (audioDeviceKey, state.get());
 
         properties.saveIfNeeded();
         audioEngine = nullptr;   // プラグインもここで消える (落ちるならここ。だから「終了」はこの後に書く)
@@ -165,7 +214,7 @@ private:
     {
     public:
         MainWindow (const juce::String& name, AudioEngine& engine, SessionLibrary& library, SetlistStore& setlists,
-                    ThemeManager& theme, AppSettings& settings)
+                    ThemeManager& theme, AppSettings& settings, std::function<void()> onFirstListShown)
             : DocumentWindow (name,
                               juce::Desktop::getInstance().getDefaultLookAndFeel()
                                   .findColour (juce::ResizableWindow::backgroundColourId),
@@ -173,7 +222,9 @@ private:
               themeManager (theme)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent (engine, library, setlists, theme, settings), true);
+            auto* content = new MainComponent (engine, library, setlists, theme, settings);
+            content->onFirstListShown = std::move (onFirstListShown);
+            setContentOwned (content, true);
             setResizable (true, true);
             setResizeLimits (1280, 720, 10000, 10000);   // いちばん小さくて 1280x720 (作者の指示)
             centreWithSize (getWidth(), getHeight());
@@ -228,6 +279,7 @@ private:
 
     juce::ApplicationProperties properties;
     std::unique_ptr<AudioEngine> audioEngine;
+    bool audioDeviceOpened = false;
     std::unique_ptr<SessionStore> sessionStore;
     std::unique_ptr<SessionLibrary> sessionLibrary;
     std::unique_ptr<SetlistStore> setlistStore;

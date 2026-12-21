@@ -4,6 +4,9 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Audio/AudioEngine.h"
+#include "AppPaths.h"
+#include "Model/SessionStore.h"
+#include "Library/SetlistStore.h"
 #include "Audio/NamTone.h"
 #include "UI/PluginToneCard.h"
 #include "Platform/WindowOwner.h"
@@ -345,6 +348,37 @@ juce::String DevAudioCheck::run (const juce::String& commandLine)
     if (plugin.isNotEmpty())
         checkPlugin (juce::File (plugin), report);
 
+    // --source <音源>: ローカルの音源を開く・頭の数秒を展開する・全部を展開する時間 (AudioEngine の読み込みと同じ読み方)
+    if (const auto source = argumentAfter (commandLine, "--source"); source.isNotEmpty())
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const juce::File file (source);
+        report << "\nsource: " << file.getFileName() << " (" << juce::File::descriptionOfSizeInBytes (file.getSize()) << ")\n";
+
+        auto start = juce::Time::getMillisecondCounterHiRes();
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        report << "  open: " << juce::String (juce::Time::getMillisecondCounterHiRes() - start, 1) << " ms\n";
+        if (reader != nullptr)
+        {
+            const auto channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+            const auto total = (int) reader->lengthInSamples;
+            report << "  " << reader->getFormatName() << ", " << juce::String (total / reader->sampleRate, 1) << " s, "
+                   << reader->sampleRate << " Hz\n";
+
+            juce::AudioBuffer<float> buffer (channels, total);
+            const auto head = juce::jmin (total, (int) (reader->sampleRate * 3.0));
+            start = juce::Time::getMillisecondCounterHiRes();
+            reader->read (&buffer, 0, head, 0, true, channels > 1);
+            report << "  first 3 s: " << juce::String (juce::Time::getMillisecondCounterHiRes() - start, 1) << " ms\n";
+
+            std::unique_ptr<juce::AudioFormatReader> again (formats.createReaderFor (file));
+            start = juce::Time::getMillisecondCounterHiRes();
+            again->read (&buffer, 0, total, 0, true, channels > 1);
+            report << "  whole file: " << juce::String (juce::Time::getMillisecondCounterHiRes() - start, 1) << " ms\n";
+        }
+    }
+
     folder.getChildFile ("audio-check.txt").replaceWithText (report);
     return report;
 }
@@ -550,6 +584,8 @@ namespace
             numSlots = args.contains ("--slots") ? juce::jlimit (1, AudioEngine::numPluginSlots, argumentAfter (args, "--slots").getIntValue())
                                                  : AudioEngine::numPluginSlots;
             const juce::File second (getSecondFile());
+            // 練習画面と同じく、まず作るのを待たせて頼む (1 秒後に、まだ作っていないかを見てから、作らせる)
+            engine.holdPluginCreation (true);
             for (int slot = 0; slot < numSlots; ++slot)
                 engine.loadPluginToneAsync (slot, slot == 0 ? vst3 : second, {}, [this, slot] (bool ok, const juce::String& error)
                 {
@@ -609,6 +645,16 @@ namespace
         void timerCallback() override
         {
             ++tick;
+            if (phase == 0 && tick == 1)
+            {
+                int created = 0;
+                for (int slot = 0; slot < numSlots; ++slot)
+                    created += engine.getPluginTone (slot) != nullptr ? 1 : 0;
+                write ("while held: instances " + juce::String (created) + " (expect 0). release");
+                engine.holdPluginCreation (false);
+                return;
+            }
+
             if (phase == 0)
             {
                 // 3つとも読み込むまで待つ (最大 60 秒)
@@ -715,5 +761,233 @@ std::unique_ptr<juce::Timer> DevAudioCheck::startPluginWindowTest (const juce::S
                                                juce::File (argumentAfter (commandLine, "--plugin")),
                                                commandLine.contains ("--close-before-replace"),
                                                std::move (onFinished));
+}
+
+//==============================================================================
+namespace
+{
+    // ローカル音源を少しずつ展開する読み込みのテスト (コード解説 94章)。
+    // エンジンに読み込ませ、再生できるまでの時間を測り、オーディオの処理を直接動かして、
+    // 出てくる音が、全部を先に展開したもの (参照) と1サンプルずつ同じかを確かめる。
+    // 読み込んですぐ、まだ展開していない遠くへ移ったときに、待ってから正しく鳴るかも確かめる
+    class SourceLoadTest final : public juce::Timer
+    {
+    public:
+        SourceLoadTest (const juce::File& outputFolder, const juce::File& sourceFile, std::function<void()> finished)
+            : folder (outputFolder), file (sourceFile), onFinished (std::move (finished))
+        {
+            folder.createDirectory();
+            write ("source: " + file.getFullPathName());
+
+            engine.setMetronomeEnabled (false);
+
+            // 参照: 全部を先に展開したもの (前の読み込み方と同じ)。時間を測る前に作っておく
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            if (std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file)); reader != nullptr)
+            {
+                rate = reader->sampleRate;
+                reference.setSize ((int) juce::jlimit (1u, 2u, reader->numChannels), (int) reader->lengthInSamples);
+                const auto fullStart = juce::Time::getMillisecondCounterHiRes();
+                reader->read (&reference, 0, reference.getNumSamples(), 0, true, reference.getNumChannels() > 1);
+                write ("whole file decoded at once (the old way): " + juce::String (juce::Time::getMillisecondCounterHiRes() - fullStart, 1) + " ms");
+            }
+
+            requestedMs = juce::Time::getMillisecondCounterHiRes();
+            engine.loadSourceAsync (file, 0.0, [this] (bool ok, const juce::String& error)
+            {
+                readyMs = juce::Time::getMillisecondCounterHiRes();
+                write ("ready: " + (ok ? juce::String ("ok") : error) + " in " + juce::String (readyMs - requestedMs, 1) + " ms");
+                loaded = ok;
+            });
+            startTimer (1);
+        }
+
+    private:
+        void write (const juce::String& line)
+        {
+            log << line << "\n";
+            folder.getChildFile ("source-load.txt").replaceWithText (log);
+        }
+
+        void timerCallback() override
+        {
+            if (readyMs == 0.0)
+                return;   // まだ (再生できる知らせを待つ)
+
+            stopTimer();
+            if (loaded)
+                runChecks();
+            write ("finished");
+            if (onFinished != nullptr)
+                onFinished();
+        }
+
+        // 位置 startSeconds から seconds 秒ぶん、512 サンプルずつ鳴らし、参照と比べる
+        void play (const juce::String& name, double startSeconds, double seconds)
+        {
+            // 止めたまま1ブロック処理して、移動を反映させる (まだ展開していなければ、そこを先に展開するよう頼む)
+            engine.setPlaying (false);
+            engine.seekSeconds (startSeconds);
+            {
+                juce::AudioBuffer<float> apply (2, 32);
+                engine.renderBlockForTest (apply.getArrayOfWritePointers(), 2, 32, rate);
+            }
+            engine.setPlaying (true);
+
+            constexpr int block = 512;
+            juce::AudioBuffer<float> out (2, block);
+            const auto target = (juce::int64) (seconds * rate);
+            juce::int64 played = 0;
+            int compared = 0, mismatches = 0, waits = 0, partial = 0;
+            double firstSoundMs = -1.0;
+            const auto startMs = juce::Time::getMillisecondCounterHiRes();
+
+            while (played < target && juce::Time::getMillisecondCounterHiRes() - startMs < 10000.0)
+            {
+                const auto before = juce::roundToInt (engine.getPositionSeconds() * rate);
+                out.clear();
+                engine.renderBlockForTest (out.getArrayOfWritePointers(), 2, block, rate);
+                const auto after = juce::roundToInt (engine.getPositionSeconds() * rate);
+                const auto advanced = after - before;
+
+                if (advanced == 0)
+                {
+                    ++waits;   // 展開を待っている (位置が進まない)
+                    juce::Thread::sleep (1);
+                    continue;
+                }
+
+                if (firstSoundMs < 0.0)
+                    firstSoundMs = juce::Time::getMillisecondCounterHiRes() - startMs;
+
+                if (advanced == block)
+                {
+                    ++compared;
+                    for (int ch = 0; ch < 2; ++ch)
+                        for (int i = 0; i < block; ++i)
+                        {
+                            const auto expected = juce::jlimit (-1.0f, 1.0f, reference.getSample (juce::jmin (ch, reference.getNumChannels() - 1), before + i));
+                            if (std::abs (out.getSample (ch, i) - expected) > 1.0e-6f)
+                            {
+                                if (mismatches == 0)
+                                {
+                                    // 最初に違ったところ: ずれているなら、何サンプルずれているか
+                                    int lag = 0;
+                                    for (int d = -3000; d <= 3000 && lag == 0; ++d)
+                                    {
+                                        bool same = before + d >= 0 && before + d + block < reference.getNumSamples();
+                                        for (int k = 0; same && k < block; ++k)
+                                            same = std::abs (out.getSample (0, k) - juce::jlimit (-1.0f, 1.0f, reference.getSample (0, before + d + k))) <= 1.0e-6f;
+                                        if (same)
+                                            lag = d == 0 ? 99999 : d;
+                                    }
+                                    write ("  first mismatch at sample " + juce::String (before + i) + " ch " + juce::String (ch)
+                                           + ": got " + juce::String (out.getSample (ch, i), 6) + " expected " + juce::String (expected, 6)
+                                           + ", block matches reference shifted by " + juce::String (lag) + " (0 = no shift found)");
+                                }
+                                ++mismatches;
+                            }
+                        }
+                }
+                else
+                {
+                    ++partial;   // ブロックの途中で待ち始めた・待ち終えた
+                }
+                played += advanced;
+            }
+
+            engine.setPlaying (false);
+            write (name + ": played " + juce::String (played / rate, 2) + " s, compared blocks " + juce::String (compared)
+                   + ", mismatched samples " + juce::String (mismatches) + ", waiting blocks " + juce::String (waits)
+                   + ", partial blocks " + juce::String (partial) + ", first sound after " + juce::String (firstSoundMs, 1) + " ms");
+        }
+
+        void runChecks()
+        {
+            // 1. 読み込んだ直後に、まだ展開していない遠く (曲の 8 割) へ移って鳴らす: 待ってから、正しい音が出るか
+            const auto length = reference.getNumSamples() / rate;
+            play ("far seek to " + juce::String (std::floor (length * 0.8), 0) + " s right after ready", std::floor (length * 0.8), 3.0);
+            // 2. 頭から
+            play ("from start", 0.0, 5.0);
+            // 3. 途中へ移る
+            play ("seek to 10 s", 10.0, 2.0);
+        }
+
+        juce::File folder, file;
+        std::function<void()> onFinished;
+        AudioEngine engine;   // デバイスは開かない (音は出さない)
+        juce::AudioBuffer<float> reference;
+        juce::String log;
+        double rate = 44100.0, requestedMs = 0.0, readyMs = 0.0;
+        bool loaded = false;
+    };
+}
+
+std::unique_ptr<juce::Timer> DevAudioCheck::startSourceLoadTest (const juce::String& commandLine, std::function<void()> onFinished)
+{
+    return std::make_unique<SourceLoadTest> (juce::File (argumentAfter (commandLine, sourceLoadTestFlag)),
+                                             juce::File (argumentAfter (commandLine, "--source")), std::move (onFinished));
+}
+
+//==============================================================================
+// 起動から一覧を出すまでの各段の時間 (作者の設定とセッションには触れない。セッションは一時フォルダに写して使う)
+juce::String DevAudioCheck::runStartupTiming (const juce::String& commandLine)
+{
+    const juce::File folder (argumentAfter (commandLine, startupTimingFlag));
+    folder.createDirectory();
+    juce::String report;
+    auto lap = [&report, start = juce::Time::getMillisecondCounterHiRes()] (const juce::String& label) mutable
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        report << juce::String (now - start, 1).paddedLeft (' ', 8) << " ms  " << label << "\n";
+        start = now;
+    };
+
+    // 1. オーディオエンジンとデバイス (作者の保存した設定で開く。読むだけ)
+    {
+        lap ("(start)");
+        AudioEngine engine;
+        lap ("AudioEngine constructor");
+        const auto settingsFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                      .getChildFile ("GuitarPractice").getChildFile ("GuitarPractice.settings");
+        juce::PropertiesFile::Options options;
+        options.applicationName = "GuitarPractice";
+        juce::PropertiesFile properties (settingsFile, options);
+        lap ("read settings");
+        engine.initialise (properties.getXmlValue ("audioDevice").get());
+        lap ("open audio device (" + engine.getDeviceInfo().typeName + " / " + engine.getDeviceInfo().deviceName + ")");
+    }
+    lap ("close audio device");
+
+    // 2. セッションの一覧 (一時フォルダの写しで)
+    const auto copy = folder.getChildFile ("sessions-copy");
+    copy.deleteRecursively();
+    AppPaths::documentsFolder().getChildFile ("Sessions").copyDirectoryTo (copy);
+    lap ("(copy sessions: " + juce::String (copy.getNumberOfChildFiles (juce::File::findFiles)) + " files)");
+
+    SessionStore store (copy, folder.getChildFile ("known-sessions.json"));
+    lap ("SessionStore constructor (first run: remember all)");
+    for (int round = 1; round <= 2; ++round)
+    {
+        store.assignMissingSessionIds();
+        lap ("  rescan " + juce::String (round) + ": assignMissingSessionIds");
+        store.renameToReadableNames();
+        lap ("  rescan " + juce::String (round) + ": renameToReadableNames");
+        const auto entries = store.list();
+        lap ("  rescan " + juce::String (round) + ": list (" + juce::String ((int) entries.size()) + ")");
+        store.list();
+        lap ("  refresh " + juce::String (round) + ": list again");
+    }
+
+    SetlistStore setlists;
+    lap ("SetlistStore constructor");
+    const auto all = setlists.list();
+    lap ("setlists list (" + juce::String ((int) all.size()) + ")");
+
+    copy.deleteRecursively();
+    folder.getChildFile ("known-sessions.json").deleteFile();
+    folder.getChildFile ("startup-timing.txt").replaceWithText (report);
+    return report;
 }
 #endif

@@ -91,6 +91,44 @@ public:
             expectEquals (store.list().size(), before);
         }
         folder.deleteRecursively();
+
+        // 一覧のために読んだ中身を覚えておく仕組み (SessionStore::parseForListing)。
+        // 同じ ID の2つのファイルは、片方に新しい ID を付けて書き直し、更新日時を元に戻す。ID は同じ長さなので、
+        // ファイルの大きさも日時も変わらない。それでも、一覧は書き直したあとの中身を出すか
+        beginTest ("The listing cache notices files the store rewrote with the same size and time");
+        {
+            const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("GuitarPracticeTests").getChildFile (juce::Uuid().toString());
+            SessionStore store (dir);
+            const auto sharedId = juce::Uuid().toString();
+            // 書き直すときと同じ形 (JSON::toString) で書いておく (書き直しで変わるのが ID だけになるように)
+            for (const auto* fileName : { "A", "B" })
+            {
+                auto* object = new juce::DynamicObject();
+                object->setProperty ("version", 1);
+                object->setProperty ("session_id", sharedId);
+                object->setProperty ("title", juce::String (fileName));
+                const auto file = dir.getChildFile (juce::String (fileName) + SessionStore::fileExtension);
+                file.replaceWithText (juce::JSON::toString (juce::var (object)));
+            }
+            const auto sizeBefore = dir.getChildFile (juce::String ("B") + SessionStore::fileExtension).getSize();
+
+            auto entries = store.list();   // ここで中身を覚える
+            expectEquals ((int) entries.size(), 2);
+            expectEquals (entries[0].sessionId, entries[1].sessionId);
+
+            store.assignMissingSessionIds();   // 片方に新しい ID を付ける
+            for (const auto* fileName : { "A", "B" })   // どちらのファイルも、大きさは変わっていない (日時も元に戻してある)
+                expectEquals (dir.getChildFile (juce::String (fileName) + SessionStore::fileExtension).getSize(), sizeBefore);
+            entries = store.list();
+            expectEquals ((int) entries.size(), 2);
+            expect (entries[0].sessionId != entries[1].sessionId);
+
+            // アプリの外で消したファイルは、一覧から消える
+            dir.getChildFile (juce::String ("A") + SessionStore::fileExtension).deleteFile();
+            expectEquals ((int) store.list().size(), 1);
+            dir.deleteRecursively();
+        }
     }
 };
 

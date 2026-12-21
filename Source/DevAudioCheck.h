@@ -34,5 +34,15 @@ namespace DevAudioCheck
     //   suguhiku.exe --plugin-slots-test <出力フォルダ> --plugin <プラグイン.vst3>   -> plugin-slots.txt
     constexpr const char* pluginSlotsTestFlag = "--plugin-slots-test";
     std::unique_ptr<juce::Timer> startPluginSlotsTest (const juce::String& commandLine, std::function<void()> onFinished);
+
+    // ローカル音源を少しずつ展開する読み込み: 再生できるまでの時間と、鳴る音が全部を展開したものと同じか
+    //   suguhiku.exe --source-load-test <出力フォルダ> --source <音源>   -> source-load.txt
+    constexpr const char* sourceLoadTestFlag = "--source-load-test";
+
+    // 起動から一覧を出すまでの各段の時間 (セッションは一時フォルダに写して使う。作者のファイルは書き換えない)
+    //   suguhiku.exe --startup-timing <出力フォルダ>   -> startup-timing.txt
+    constexpr const char* startupTimingFlag = "--startup-timing";
+    juce::String runStartupTiming (const juce::String& commandLine);
+    std::unique_ptr<juce::Timer> startSourceLoadTest (const juce::String& commandLine, std::function<void()> onFinished);
 }
 #endif

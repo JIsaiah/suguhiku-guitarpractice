@@ -197,6 +197,13 @@ private:
     double loadingStartedMs = 0.0;
     static constexpr double maxLoadingMs = 8000.0;
 
+    // VST は練習画面が出てから作る (作者の指示)。作っている間は画面が止まるので、先に画面を見せる。
+    // 「読み込み中…」が消えたあと、画面を描いたら (paint) 作り始める。画面がなかなか出ないときも、3 秒たったら作る
+    void releasePluginCreation();
+    bool releasePluginsAfterPaint = false;
+    bool pluginCreationReleased = false;
+    static constexpr int pluginCreationMaxHoldMs = 3000;
+
     // 音源 (動画) のカードをたたむ (カードの右上のボタン。作者の指示)
     void toggleVideoCard();
     // 大きな枠 (左) の上で、マウスを 3 秒動かさないとカーソルを隠す。動かすとまた出す (作者の指示。タイマーから)

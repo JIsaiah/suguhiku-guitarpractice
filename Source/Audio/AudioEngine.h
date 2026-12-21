@@ -17,6 +17,7 @@
 //  - audioDeviceIOCallbackWithContext() の中では、メモリ確保・ロック・ファイル操作をしない
 //  - UI スレッドとのやり取りは、アトミック変数とロックフリー FIFO (チューナー) だけで行う
 //  - ファイルの読み込みは loaderPool のワーカースレッドで行い、完成したバッファをポインタの差し替えで渡す
+//    (ローカル音源は sourcePool で少しずつ展開し、再生の位置の部分ができた時点で渡す。残りは展開しながら再生する)
 //  - 不要になったバッファは、オーディオスレッドが使い終わったことを確認してから UI スレッドで解放する
 class AudioEngine final : private juce::AudioIODeviceCallback,
                           private juce::Timer
@@ -33,7 +34,8 @@ public:
 
     //==== ローカル音源 (メッセージスレッドから呼ぶ) ====
     using LoadCallback = std::function<void (bool succeeded, const juce::String& error)>;
-    void loadSourceAsync (const juce::File& file, LoadCallback onDone);
+    // startSeconds: 最初に再生する位置。ここから先に展開し、その部分ができたら onDone を呼ぶ (全部の展開を待たない)
+    void loadSourceAsync (const juce::File& file, double startSeconds, LoadCallback onDone);
     void clearSource();
     bool hasSource() const noexcept { return ownedSource != nullptr; }
     double getSourceLengthSeconds() const noexcept;
@@ -136,6 +138,10 @@ public:
         loadPluginToneAsync (getActivePluginSlot(), vst3File, state, std::move (onDone));
     }
     void clearPluginTone (int slot);
+    // 新しいプラグインを作るのを待たせる (作者の指示: 練習画面が出てから作る)。VST3 はメッセージスレッドで作るので、
+    // 作っている間 (Archetype で 4 秒ほど) は画面が止まり、練習画面も「読み込み中…」も進まなくなるため。
+    // 待たせている間も、予備の使い回し・同じスロットの状態の入れ直しは行う (すぐ済むので)。false にすると作り始める
+    void holdPluginCreation (bool shouldHold);
     void clearPluginTone() { clearPluginTone (getActivePluginSlot()); }
     // 鳴らすスロットを変える。編集画面は今のスロットのものだけなので、前後に onPluginToneAboutToReplace・onPluginToneChanged を呼ぶ
     void setActivePluginSlot (int slot);
@@ -205,7 +211,7 @@ private:
     // Timer: 使い終わったバッファの解放
     void timerCallback() override;
 
-    std::shared_ptr<LoadedAudio> readAudioFile (const juce::File& file, juce::String& error);
+    void decodeSource (std::shared_ptr<LoadedAudio> loaded, juce::File file, double startSeconds, int generation, LoadCallback onDone);
     void installSource (std::shared_ptr<LoadedAudio> newSource);
     // NAM の音色の入れ物。「NAM」のボタン用 (userNam) と、「歪み」用 (driveNam) の2つ
     struct NamSlot
@@ -239,6 +245,7 @@ private:
 
     // メッセージスレッドだけが触る
     std::shared_ptr<LoadedAudio> ownedSource;
+    std::shared_ptr<LoadedAudio> pendingSource;   // 展開を始めたが、まだ渡していないもの (次の読み込みが来たら止める)
     std::vector<RetiredSource> retired;
     int loadGeneration = 0;
 
@@ -271,6 +278,7 @@ private:
     std::vector<PendingPluginLoad> pendingPluginLoads;
     bool pluginCreating = false;   // 今、1つ作っている
     bool pluginLoadScheduled = false;   // startPendingPluginLoad を呼ぶ予定がある (二重に予約しない)
+    bool pluginCreationHeld = false;    // holdPluginCreation: 新しく作るのを待たせている
 
     // 予備のプラグイン: スロットから外したプラグインを、すぐには消さずに少しのあいだ取っておく。
     // 同じ .vst3 がどこかのスロットで要るときは、作り直さず (DLL の読み込み・初期化なしで) 状態だけ入れて使い回す。
@@ -344,6 +352,8 @@ private:
     float clickEnvelope = 0.0f, clickDecay = 0.0f;
 
     juce::ThreadPool loaderPool { 1 };
+    // ローカル音源の展開は別のスレッドで (NAM の読み込みの後ろに並ばないように)。2つ: 前の曲の展開が終わる前に、次の曲を始められる
+    juce::ThreadPool sourcePool { 2 };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (AudioEngine)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioEngine)

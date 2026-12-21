@@ -9,6 +9,22 @@ struct AudioEngine::LoadedAudio
 {
     juce::AudioBuffer<float> buffer;
     double sampleRate = 44100.0;
+
+    // 少しずつ展開する (作者の依頼: 曲を押してから再生できるまでを短く)。
+    // 全部を展開すると mp3 の 4〜6 分の曲で 2〜3 秒 (Debug) かかるが、頭の 3 秒なら 20〜30 ms で済む。
+    // 頭から順に展開し、どこまでできたか (decodedSamples) を進めていく。オーディオスレッドは、できたところだけを読み、
+    // まだのところに来たら、位置を進めずに待つ。展開は再生の 100 倍以上速いので、頭から再生すれば追いつかれない。
+    // 順番を飛ばして先のところを展開しないのは、JUCE の mp3 の読み込みで途中へ移ると、1フレーム (1152 サンプル) ずれた
+    // 音になるため (--source-load-test で確かめた)。順に読めば、全部を一度に展開したものと1サンプルも違わない。
+    // バッファの大きさは最初に決めるので、展開の途中でメモリの場所は変わらない
+    static constexpr int chunkSamples = 1 << 16;   // 1回に展開する長さ (約 1.5 秒)
+    std::atomic<int> decodedSamples { 0 };         // 頭からここまで展開した
+    std::atomic<bool> cancelled { false };         // もう要らない (展開をやめる)
+
+    bool isReadyAt (int sampleIndex) const noexcept
+    {
+        return sampleIndex < decodedSamples.load (std::memory_order_acquire);
+    }
 };
 
 namespace
@@ -49,6 +65,10 @@ AudioEngine::~AudioEngine()
     deviceManager.removeAudioCallback (this);
     deviceManager.closeAudioDevice();
     loaderPool.removeAllJobs (true, 5000);
+    for (auto* source : { ownedSource.get(), pendingSource.get() })
+        if (source != nullptr)
+            source->cancelled.store (true);   // 展開の途中なら、次のかたまりでやめる
+    sourcePool.removeAllJobs (true, 5000);
 
     // オーディオが止まったあとで、プラグインを確実にここ (メッセージスレッド) で消す
     for (auto& slot : pluginSlots)
@@ -224,6 +244,16 @@ void AudioEngine::loadPluginToneAsync (int slotIndex, const juce::File& vst3File
     schedulePendingPluginLoad();
 }
 
+void AudioEngine::holdPluginCreation (bool shouldHold)
+{
+    if (pluginCreationHeld == shouldHold)
+        return;
+
+    pluginCreationHeld = shouldHold;
+    if (! shouldHold)
+        schedulePendingPluginLoad();   // 待っていたものを作り始める
+}
+
 void AudioEngine::schedulePendingPluginLoad (int delayMs)
 {
     if (pluginLoadScheduled)
@@ -341,7 +371,10 @@ void AudioEngine::startPendingPluginLoad()
         if (isRetiringPlugin (file))
             return;
 
-        // 3. 新しく作る
+        // 3. 新しく作る。待たせているとき (練習画面が出る前) は、まだ作らない (holdPluginCreation (false) で、また呼ばれる)
+        if (pluginCreationHeld)
+            return;
+
         auto load = std::move (pendingPluginLoads.front());
         pendingPluginLoads.erase (pendingPluginLoads.begin());
 
@@ -497,34 +530,116 @@ std::unique_ptr<juce::XmlElement> AudioEngine::createDeviceState() const
 }
 
 //==============================================================================
-void AudioEngine::loadSourceAsync (const juce::File& file, LoadCallback onDone)
+void AudioEngine::loadSourceAsync (const juce::File& file, double startSeconds, LoadCallback onDone)
 {
     const auto generation = ++loadGeneration;
-    juce::WeakReference<AudioEngine> weakThis (this);
 
-    loaderPool.addJob ([this, weakThis, file, generation, onDone]
+    // 前に頼んで、まだ渡していないものは、展開をやめる
+    if (pendingSource != nullptr)
+        pendingSource->cancelled.store (true);
+
+    auto loaded = std::make_shared<LoadedAudio>();
+    pendingSource = loaded;
+
+    sourcePool.addJob ([this, loaded, file, startSeconds, generation, onDone]
     {
-        juce::String error;
-        auto loaded = readAudioFile (file, error);
+        decodeSource (loaded, file, startSeconds, generation, onDone);
+    });
+}
 
-        juce::MessageManager::callAsync ([weakThis, generation, loaded, error, onDone]
+// sourcePool のスレッドで動く。頭から順に展開し、再生を始める位置まで展開したら、メッセージスレッドに渡して onDone を呼ぶ。
+// 残りは続けて展開する
+void AudioEngine::decodeSource (std::shared_ptr<LoadedAudio> loaded, juce::File file, double startSeconds, int generation, LoadCallback onDone)
+{
+    juce::WeakReference<AudioEngine> weakThis (this);
+    const auto fail = [weakThis, generation, onDone] (const juce::String& error)
+    {
+        juce::MessageManager::callAsync ([weakThis, generation, error, onDone]
         {
             auto* self = weakThis.get();
             if (self == nullptr || generation != self->loadGeneration)
-                return;  // 破棄済み、または後から別の読み込みが始まった
-
-            if (loaded != nullptr)
-                self->installSource (loaded);
-
+                return;
+            self->pendingSource = nullptr;
             if (onDone != nullptr)
-                onDone (loaded != nullptr, error);
+                onDone (false, error);
         });
-    });
+    };
+
+    const auto startedMs = TimingLog::now();
+    std::unique_ptr<juce::AudioFormatReader> reader { formatManager.createReaderFor (file) };
+    if (reader == nullptr)
+    {
+        fail ("この形式のファイルは読み込めません: "_jp + file.getFileName());
+        return;
+    }
+
+    // 長さとサンプルレートを確かめる。作り変えたファイル (サンプルレートが何十億) で、
+    // 何 GB ものメモリを取ろうとして落ちないように (SourceLimits.h)
+    if (! SourceLimits::isLoadable (reader->lengthInSamples, reader->sampleRate))
+    {
+        fail ("音源の長さが対応範囲外です (30分まで)"_jp);
+        return;
+    }
+
+    const auto numChannels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    const auto numSamples = (int) reader->lengthInSamples;
+
+    // メモリが足りないとき: 読み込みのスレッドで例外が出ると、アプリごと落ちる。ここで受け止めて「読めない」にする
+    try
+    {
+        loaded->sampleRate = reader->sampleRate;
+        loaded->buffer.setSize (numChannels, numSamples);
+    }
+    catch (const std::bad_alloc&)
+    {
+        fail ("音源が大きすぎて、メモリに読み込めません"_jp);
+        return;
+    }
+
+    // 再生を始める位置 (の次のかたまりの頭) まで展開したら、メッセージスレッドに渡す (そこから再生できる)
+    const auto startSample = juce::jlimit (0, numSamples - 1, (int) (juce::jmax (0.0, startSeconds) * reader->sampleRate));
+    bool announced = false;
+    int done = 0;
+
+    while (done < numSamples && ! loaded->cancelled.load())
+    {
+        const auto count = juce::jmin (LoadedAudio::chunkSamples, numSamples - done);
+        reader->read (&loaded->buffer, done, count, done, true, numChannels > 1);
+        done += count;
+        loaded->decodedSamples.store (done, std::memory_order_release);
+
+        if (! announced && done > startSample)
+        {
+            announced = true;
+            juce::MessageManager::callAsync ([weakThis, generation, loaded, onDone, startedMs]
+            {
+                auto* self = weakThis.get();
+                if (self == nullptr || generation != self->loadGeneration)
+                {
+                    loaded->cancelled.store (true);   // 破棄済み、または後から別の読み込みが始まった
+                    return;
+                }
+
+                TimingLog::mark ("音源: 再生できるまで (再生を始める位置まで展開)"_jp, startedMs);
+                self->pendingSource = nullptr;
+                self->installSource (loaded);
+                if (onDone != nullptr)
+                    onDone (true, {});
+            });
+        }
+    }
+
+    if (done == numSamples)
+        // 記録はメッセージスレッドで (timing.log を2つのスレッドから同時に書かないように)
+        juce::MessageManager::callAsync ([startedMs] { TimingLog::mark ("音源: 全部を展開"_jp, startedMs); });
 }
 
 void AudioEngine::clearSource()
 {
     ++loadGeneration;  // 読み込み中のものがあれば無視させる
+    if (pendingSource != nullptr)
+        pendingSource->cancelled.store (true);
+    pendingSource = nullptr;
     installSource (nullptr);
 }
 
@@ -536,48 +651,15 @@ double AudioEngine::getSourceLengthSeconds() const noexcept
     return ownedSource->buffer.getNumSamples() / ownedSource->sampleRate;
 }
 
-std::shared_ptr<AudioEngine::LoadedAudio> AudioEngine::readAudioFile (const juce::File& file, juce::String& error)
-{
-    std::unique_ptr<juce::AudioFormatReader> reader { formatManager.createReaderFor (file) };
-    if (reader == nullptr)
-    {
-        error = "この形式のファイルは読み込めません: "_jp + file.getFileName();
-        return {};
-    }
-
-    // 長さとサンプルレートを確かめる。作り変えたファイル (サンプルレートが何十億) で、
-    // 何 GB ものメモリを取ろうとして落ちないように (SourceLimits.h)
-    if (! SourceLimits::isLoadable (reader->lengthInSamples, reader->sampleRate))
-    {
-        error = "音源の長さが対応範囲外です (30分まで)"_jp;
-        return {};
-    }
-
-    const auto numChannels = (int) juce::jlimit (1u, 2u, reader->numChannels);
-    const auto numSamples = (int) reader->lengthInSamples;
-
-    // メモリが足りないとき: 読み込みのスレッドで例外が出ると、アプリごと落ちる。ここで受け止めて「読めない」にする
-    try
-    {
-        auto loaded = std::make_shared<LoadedAudio>();
-        loaded->sampleRate = reader->sampleRate;
-        loaded->buffer.setSize (numChannels, numSamples);
-        reader->read (&loaded->buffer, 0, numSamples, 0, true, numChannels > 1);
-        return loaded;
-    }
-    catch (const std::bad_alloc&)
-    {
-        error = "音源が大きすぎて、メモリに読み込めません"_jp;
-        return {};
-    }
-}
-
 void AudioEngine::installSource (std::shared_ptr<LoadedAudio> newSource)
 {
     playing.store (false);
 
     if (ownedSource != nullptr)
+    {
+        ownedSource->cancelled.store (true);   // まだ展開の途中なら、やめる
         retired.push_back ({ ownedSource, callbackCount.load() });
+    }
 
     ownedSource = std::move (newSource);
     currentSource.store (ownedSource.get());
@@ -844,7 +926,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
 
     const double seek = pendingSeekSeconds.exchange (-1.0);
     if (source != nullptr && seek >= 0.0)
+    {
         readPosition = juce::jlimit (0.0, (double) (source->buffer.getNumSamples() - 1), seek * source->sampleRate);
+    }
 
     bool sourcePlaying = source != nullptr && playing.load();
 
@@ -910,9 +994,15 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
                 sourcePlaying = false;
                 playing.store (false);
             }
+            else if (const auto index = (int) readPosition; ! source->isReadyAt (index) || ! source->isReadyAt (index + 1))
+            {
+                // まだ展開していないところ: 位置を進めずに待つ (音は出さない)。
+                // 展開は再生の 100 倍以上速いので、待つのは読み込んだ直後に遠くへ移ったときだけ。
+                // メトロノームは同じ位置のまま (拍が進まないので鳴らない)
+                musicTime = readPosition / source->sampleRate - offset;
+            }
             else
             {
-                const auto index = (int) readPosition;
                 const auto frac = (float) (readPosition - index);
                 left  += (sourceLeft[index]  + frac * (sourceLeft[index + 1]  - sourceLeft[index]))  * gainSource;
                 right += (sourceRight[index] + frac * (sourceRight[index + 1] - sourceRight[index])) * gainSource;

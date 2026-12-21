@@ -71,7 +71,7 @@ namespace DesignTokens
 
     namespace Font
     {
-        inline constexpr const char* ui = "Yu Gothic UI";
+        inline constexpr const char* ui = "Meiryo UI";
         inline constexpr const char* numeric = "Segoe UI";  // 等幅の数字で使う
     }
 

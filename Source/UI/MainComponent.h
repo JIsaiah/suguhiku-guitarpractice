@@ -24,6 +24,9 @@ class MainComponent final : public juce::Component
 {
 public:
     MainComponent (AudioEngine& engine, SessionLibrary& library, SetlistStore& setlists, ThemeManager& theme, AppSettings& settings);
+
+    // 起動して一覧を初めて描いた直後に呼ぶ (アプリがオーディオデバイスを開く。ウィンドウを先に出すため)
+    std::function<void()> onFirstListShown;
     ~MainComponent() override;
 
     void resized() override;

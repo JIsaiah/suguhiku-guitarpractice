@@ -82,7 +82,7 @@ public:
                         int thumbStart, int thumbSize, bool isMouseOver, bool isMouseDown) override;
 };
 
-// 通常モードの LookAndFeel。デザイントークンのテーマ (ライト／ダーク) の色で描く。文字は「Yu Gothic UI」
+// 通常モードの LookAndFeel。デザイントークンのテーマ (ライト／ダーク) の色で描く。文字は「Meiryo UI」(DesignTokens::Font::ui)
 class NormalLookAndFeel final : public AppLookAndFeel
 {
 public:

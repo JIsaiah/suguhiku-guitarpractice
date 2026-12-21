@@ -1,8 +1,8 @@
 /* このファイルは design/generate_tokens.py が design/tokens.json から作ります。直接編集しないでください */
 
 :root {
-  --font-ui: "Yu Gothic UI", "Segoe UI", sans-serif;
-  --font-numeric: "Segoe UI", "Yu Gothic UI", sans-serif;
+  --font-ui: "Meiryo UI", "Segoe UI", sans-serif;
+  --font-numeric: "Segoe UI", "Meiryo UI", sans-serif;
   --font-size-caption: 12px;
   --font-size-label: 14px;
   --font-size-body: 16px;

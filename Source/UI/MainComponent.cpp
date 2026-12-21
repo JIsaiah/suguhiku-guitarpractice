@@ -69,6 +69,9 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
             {
                 safe->youtubePlayer.prepare();
                 safe->scoreViewer.prepare();
+                // オーディオデバイスを開く (WebView は別のプロセスで準備が進むので、その間に)
+                if (safe->onFirstListShown != nullptr)
+                    safe->onFirstListShown();
                 safe->refocusListAfterStartup();
             }
         });

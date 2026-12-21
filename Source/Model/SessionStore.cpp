@@ -43,6 +43,8 @@ juce::String SessionStore::markOpened (const juce::String& id)
 bool SessionStore::rewriteKeepingTrust (const juce::File& from, const juce::File& to, const juce::String& text)
 {
     const auto wasTrusted = trust.isKnown (from);
+    forgetParsed (from);
+    forgetParsed (to);
     if (! to.replaceWithText (text))
         return false;
 
@@ -58,10 +60,13 @@ bool SessionStore::rewriteKeepingTrust (const juce::File& from, const juce::File
 std::vector<SessionStore::Entry> SessionStore::list() const
 {
     std::vector<Entry> entries;
+    std::map<juce::String, ParsedFile> stillThere;   // 消えたファイルの分は忘れる
 
     for (const auto& file : directory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + fileExtension))
     {
-        const auto parsed = SafeJson::parseFile (file);   // 大きすぎる・入れ子が深すぎるものは読まない (SafeJson.h)
+        const auto parsed = parseForListing (file);   // 大きすぎる・入れ子が深すぎるものは読まない (SafeJson.h)
+        if (auto it = parsedFiles.find (file.getFullPathName()); it != parsedFiles.end())
+            stillThere.insert (*it);
         if (parsed.getDynamicObject() == nullptr)          // isObject() は配列でも true になるので、オブジェクトかを見る
             continue;
 
@@ -82,9 +87,24 @@ std::vector<SessionStore::Entry> SessionStore::list() const
         entries.push_back (entry);
     }
 
+    parsedFiles = std::move (stillThere);
+
     std::sort (entries.begin(), entries.end(),
                [] (const Entry& a, const Entry& b) { return a.modified > b.modified; });
     return entries;
+}
+
+juce::var SessionStore::parseForListing (const juce::File& file) const
+{
+    const auto modified = file.getLastModificationTime();
+    const auto size = file.getSize();
+    if (auto it = parsedFiles.find (file.getFullPathName());
+        it != parsedFiles.end() && it->second.modified == modified && it->second.size == size)
+        return it->second.parsed;
+
+    auto parsed = SafeJson::parseFile (file);
+    parsedFiles[file.getFullPathName()] = { modified, size, parsed };
+    return parsed;
 }
 
 std::optional<Session> SessionStore::load (const juce::String& id)
@@ -123,11 +143,13 @@ bool SessionStore::saveImpl (Session& session, bool markTrusted)
     // ファイル名を曲名・アーティスト名に合わせる。新しい名前で書けてから、古い名前のファイルを消す
     const auto oldId = session.id;
     const auto newId = readableIdFor (session, oldId);
+    forgetParsed (fileFor (newId));
     if (! fileFor (newId).replaceWithText (juce::JSON::toString (session.toVar())))
         return false;
 
     if (oldId.isNotEmpty() && oldId != newId)
     {
+        forgetParsed (fileFor (oldId));
         fileFor (oldId).deleteFile();
         trust.forget (fileFor (oldId));
     }
@@ -191,14 +213,15 @@ void SessionStore::renameToReadableNames()
 {
     for (const auto& file : directory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + fileExtension))
     {
-        auto parsed = SafeJson::parseFile (file);
-        if (parsed.getDynamicObject() == nullptr)
-            continue;
-
         // 前の名前 (英数字 32 文字の ID) のファイルだけを直す。
-        // 作者が自分で付けた名前 (アプリの外で変えた名前) は変えない (保存したときに曲名の名前になる)
+        // 作者が自分で付けた名前 (アプリの外で変えた名前) は変えない (保存したときに曲名の名前になる)。
+        // 名前で先に分けて、直さないファイルは中身を読まない (一覧を出すたびに全部を読んでいたため)
         const auto id = file.getFileNameWithoutExtension();
         if (id.length() != 32 || ! id.containsOnly ("0123456789abcdefABCDEF"))
+            continue;
+
+        auto parsed = SafeJson::parseFile (file);
+        if (parsed.getDynamicObject() == nullptr)
             continue;
 
         auto session = Session::fromVar (parsed);
@@ -225,7 +248,10 @@ void SessionStore::renameToReadableNames()
         {
             target.setLastModificationTime (modified);   // 一覧の並び (更新日時の新しい順) を変えない
             if (target != file)
+            {
+                forgetParsed (file);
                 file.deleteFile();
+            }
         }
     }
 }
@@ -233,6 +259,7 @@ void SessionStore::renameToReadableNames()
 bool SessionStore::remove (const juce::String& id)
 {
     trust.forget (fileFor (id));
+    forgetParsed (fileFor (id));
     return fileFor (id).deleteFile();
 }
 
@@ -269,6 +296,13 @@ void SessionStore::assignMissingSessionIds()
 
     for (const auto& file : directory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + fileExtension))
     {
+        // ID があれば、覚えている中身で足りる (読むだけ)。無ければ読み直して ID を付ける (書き換えるので、覚えているものは使わない)
+        if (const auto known = parseForListing (file); known.getDynamicObject() != nullptr && known["session_id"].toString().isNotEmpty())
+        {
+            byId[known["session_id"].toString().toLowerCase()].add (file);
+            continue;
+        }
+
         auto parsed = SafeJson::parseFile (file);
         if (parsed.getDynamicObject() != nullptr)
             byId[ensureSessionId (file, parsed).toLowerCase()].add (file);
