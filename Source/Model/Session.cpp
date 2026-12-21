@@ -197,6 +197,14 @@ juce::var Session::toVar() const
                                             for (const auto& c : bpmChanges)
                                                 list.add (juce::Array<juce::var> { c.ms, c.bpm });
                                             return juce::var (list);
+                                        }() },
+                                    // タブ譜のテンポの区間ごとに直した BPM: [区間が始まる拍, BPM] の並び
+                                    { "score_edits", [this]
+                                        {
+                                            juce::Array<juce::var> list;
+                                            for (const auto& e : scoreTempoEdits)
+                                                list.add (juce::Array<juce::var> { e.beat, e.bpm });
+                                            return juce::var (list);
                                         }() } }) },
         { "playback", makeObject ({ { "speed_percent", speedPercent } }) },
         { "sync",     makeObject ({ { "offset_ms", syncOffsetMs }, { "score_offset_ms", scoreOffsetMs },
@@ -271,6 +279,13 @@ Session Session::fromVar (const juce::var& value)
                 break;   // 多すぎる (作り変えたファイル) ときは、それ以上読まない
             else if (const auto* c = item.getArray(); c != nullptr && c->size() >= 2 && std::isfinite ((double) (*c)[1]))
                 addBpmChange (s.bpmChanges, { (int) (*c)[0], (double) (*c)[1] });
+    if (const auto* edits = tempo["score_edits"].getArray())
+        for (const auto& item : *edits)
+            if (s.scoreTempoEdits.size() >= (size_t) maxListItems)
+                break;
+            else if (const auto* e = item.getArray(); e != nullptr && e->size() >= 2
+                     && std::isfinite ((double) (*e)[0]) && std::isfinite ((double) (*e)[1]) && (double) (*e)[0] > 0.0)
+                setScoreTempoEdit (s.scoreTempoEdits, { (double) (*e)[0], (double) (*e)[1] });
 
     s.speedPercent = getOr<int> (value["playback"]["speed_percent"], 100);
     s.syncOffsetMs = getOr<int> (value["sync"]["offset_ms"], 0);
@@ -352,6 +367,8 @@ bool Session::setScoreFiles (juce::Array<juce::File> files)
     if (files.isEmpty())
         return false;
 
+    scoreTempoEdits.clear();   // 区間ごとに直した BPM は、前のタブ譜の拍の位置なので使えない
+
     // ファイルを選ぶ画面は、選んだ順に返すとは限らないので、名前の順にする (01.pdf → リード、02.pdf → バッキング)
     std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
                { return a.getFileName().compareNatural (b.getFileName()) < 0; });
@@ -398,6 +415,16 @@ void Session::addBpmChange (std::vector<BpmChange>& changes, BpmChange change)
                    changes.end());
     changes.push_back (change);
     std::sort (changes.begin(), changes.end(), [] (const BpmChange& a, const BpmChange& b) { return a.ms < b.ms; });
+}
+
+void Session::setScoreTempoEdit (std::vector<ScoreTempoEdit>& edits, ScoreTempoEdit edit)
+{
+    edit.bpm = juce::jlimit (minBpm, maxBpm, edit.bpm);
+    edits.erase (std::remove_if (edits.begin(), edits.end(),
+                                 [&edit] (const ScoreTempoEdit& e) { return std::abs (e.beat - edit.beat) < 1.0e-3; }),
+                 edits.end());
+    edits.push_back (edit);
+    std::sort (edits.begin(), edits.end(), [] (const ScoreTempoEdit& a, const ScoreTempoEdit& b) { return a.beat < b.beat; });
 }
 
 double Session::bpmAt (int positionMs) const

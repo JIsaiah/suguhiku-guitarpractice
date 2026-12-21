@@ -54,12 +54,17 @@ void YouTubePlayer::resized()
         browser->setBounds (getLocalBounds());
 }
 
-void YouTubePlayer::placeOver (juce::Component& target)
+void YouTubePlayer::placeOver (juce::Component& target, bool fullWidth)
 {
     prepare();
 
     if (auto* parent = getParentComponent())
-        setBounds (parent->getLocalArea (&target, target.getLocalBounds()));
+    {
+        auto area = parent->getLocalArea (&target, target.getLocalBounds());
+        if (fullWidth)
+            area = area.withX (0).withWidth (parent->getWidth());
+        setBounds (area);
+    }
 
     setVisible (true);
     toFront (false);

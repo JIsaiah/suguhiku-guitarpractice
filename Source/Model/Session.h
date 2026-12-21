@@ -113,6 +113,14 @@ struct Session
     // position (ms) で効いている BPM (その位置より前で、いちばん後ろの変化。無ければ bpm)
     double bpmAt (int positionMs) const;
 
+    // タブ譜 (.gp) のテンポの変化の区間ごとに、手で直した BPM (作者の指示 2026-12-21: 録音とタブ譜のテンポが
+    // 少し違って、タブ譜がずれるのを、区間ごとに BPM のつまみで合わせる)。beat は演奏する順の拍 (その区間が始まる拍)。
+    // タブ譜モードだけ効く。曲の最初の区間は bpm (つまみ) そのもの
+    struct ScoreTempoEdit { double beat = 0.0; double bpm = 120.0; };
+    std::vector<ScoreTempoEdit> scoreTempoEdits;
+    // 区間の BPM を決める。同じ拍 (±0.001) にあれば置き換える。拍の順に並べる
+    static void setScoreTempoEdit (std::vector<ScoreTempoEdit>& edits, ScoreTempoEdit edit);
+
     double bpm = 120.0;
     TempoOrigin tempoOrigin = TempoOrigin::manual;
     // メトロノームの拍子 (作者の指示: .gp が無いときに手で決める。例: 8/9 → 1小節 8 拍、1拍目を強く)。

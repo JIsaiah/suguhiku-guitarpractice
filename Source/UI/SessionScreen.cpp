@@ -648,11 +648,11 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
             youtube.setRate (requestedRate);   // YouTube が対応する倍率に丸められる (handleYouTubeState で表示を合わせる)
         }
     };
+    // BPM のつまみ: 再生の針がいる区間の BPM を変える (作者の指示 2026-12-21。曲の最初の区間なら、今までどおり曲の BPM)
     bpmSlider.onValueChange = [this]
     {
-        session.bpm = bpmSlider.getValue();
-        session.tempoOrigin = juce::exactlyEqual (session.bpm, savedBpm) ? savedTempoOrigin : TempoOrigin::manual;
-        engine.setBpm (session.bpm);
+        if (! syncingBpmSlider)
+            setSectionBpm (bpmSlider.getValue());
     };
 
     for (auto* c : std::initializer_list<juce::Component*> {
@@ -1223,7 +1223,7 @@ void SessionScreen::useScoreFiles (const juce::Array<juce::File>& files)
             if (tempo <= 0.0)
                 return;
 
-            safe->bpmSlider.setValue (tempo, juce::sendNotificationSync);
+            safe->setBaseBpm (tempo);
             safe->session.tempoOrigin = TempoOrigin::score;
             safe->setStatus ("タブ譜のテンポ (BPM "_jp + juce::String (juce::roundToInt (tempo)) + ") にしました"_jp);
         };
@@ -1791,7 +1791,7 @@ void SessionScreen::updateEngineTempoMap()
 
 bool SessionScreen::usesBpmChanges() const
 {
-    return ! session.bpmChanges.empty();
+    return ! session.bpmChanges.empty() || (isBarMode() && ! session.scoreTempoEdits.empty());
 }
 
 // BPM の変化 (音源の時刻) を、メトロノームの拍の位置に直す。
@@ -1805,6 +1805,9 @@ void SessionScreen::rebuildBpmTempoMap()
              + "/" + juce::String (session.bpm) + "/" + juce::String (origin);
     for (const auto& c : session.bpmChanges)
         key << "/" << c.ms << ":" << c.bpm;
+    if (bar)
+        for (const auto& e : session.scoreTempoEdits)
+            key << "/s" << e.beat << ":" << e.bpm;
     if (key == bpmTempoMapKey)
         return;
     bpmTempoMapKey = key;
@@ -1813,8 +1816,24 @@ void SessionScreen::rebuildBpmTempoMap()
     std::vector<std::pair<double, double>> changes;
     for (const auto& c : session.bpmChanges)
         changes.push_back ({ c.ms / 1000.0, c.bpm });
-    bpmTempoMap = bar ? TempoMap::mergeTimedChanges (scoreViewer.getTempoMap(), session.bpm, origin, changes)
-                      : TempoMap::fromTimedChanges (session.bpm, origin, changes);
+    if (! bar)
+    {
+        bpmTempoMap = TempoMap::fromTimedChanges (session.bpm, origin, changes);
+        return;
+    }
+
+    // タブ譜の区間ごとに直した BPM を入れる。合わせるときにつまみの割合 (つまみ ÷ タブ譜の最初のテンポ) を掛けるので、
+    // 先にその割合で割っておく (掛けると、直した BPM そのものになる)
+    auto score = scoreViewer.getTempoMap();
+    if (! score.isConstant() && session.bpm > 0.0)
+    {
+        const auto scale = session.bpm / score.firstBpm();
+        for (size_t i = 1; i < score.changes.size(); ++i)
+            for (const auto& e : session.scoreTempoEdits)
+                if (std::abs (e.beat - score.changes[i].beat) < 1.0e-3)
+                    score.changes[i].bpm = e.bpm / scale;
+    }
+    bpmTempoMap = TempoMap::mergeTimedChanges (score, session.bpm, origin, changes);
 }
 
 // その位置のテンポ。タブ譜モードはタブ譜のテンポの変化 (と再生バーの BPM の変化)、動画モードは再生バーの BPM の変化
@@ -1828,18 +1847,82 @@ double SessionScreen::tempoAt (double seconds) const
     return session.bpmAt (juce::roundToInt (seconds * 1000.0));
 }
 
-// BPM の欄の名前: 今の位置のテンポがつまみと違えば「BPM ♩105」のように出す (作者の指示 2026-12-21。
-// .gp の途中のテンポの変化・再生バーの BPM の変化で、今いくつで鳴っているか分かるように。つまみは曲の最初のテンポのまま)
-void SessionScreen::updateCurrentTempoLabel (double position)
+// 再生の針がいる区間。いちばん後ろで始まった変化 (再生バーの変化とタブ譜の変化が同じ時刻なら、再生バーの変化。
+// TempoMap::mergeTimedChanges と同じ決め方)
+SessionScreen::TempoSection SessionScreen::tempoSectionAt (double seconds) const
 {
-    const auto now = juce::roundToInt (tempoAt (position));
-    auto text = juce::String ("BPM");
-    if (now > 0 && now != juce::roundToInt (session.bpm))
-        text << " " << juce::String::fromUTF8 ("♩") << now;
-    if (text == shownTempoText)
+    TempoSection section;
+    auto startSeconds = -1.0e9;
+
+    const auto ms = juce::roundToInt (seconds * 1000.0);
+    for (int i = 0; i < (int) session.bpmChanges.size(); ++i)
+        if (session.bpmChanges[(size_t) i].ms <= ms)
+        {
+            section = { TempoSection::Kind::timed, i, 0.0 };
+            startSeconds = session.bpmChanges[(size_t) i].ms / 1000.0;
+        }
+
+    if (isBarMode())
+    {
+        const auto& score = scoreViewer.getTempoMap();
+        const auto& map = activeTempoMap();
+        const auto origin = getMetronomeOffsetSeconds();
+        const auto beat = map.beatsAt (seconds - origin, session.bpm);
+        for (size_t i = 1; ! score.isConstant() && i < score.changes.size(); ++i)
+        {
+            const auto& c = score.changes[i];
+            if (c.beat > beat + 1.0e-6)
+                break;
+            const auto at = origin + map.secondsAt (c.beat, session.bpm);
+            if (at > startSeconds + 1.0e-6)
+            {
+                section = { TempoSection::Kind::score, (int) i, c.beat };
+                startSeconds = at;
+            }
+        }
+    }
+    return section;
+}
+
+void SessionScreen::setBaseBpm (double bpm)
+{
+    session.bpm = juce::jlimit (Session::minBpm, Session::maxBpm, bpm);
+    session.tempoOrigin = juce::exactlyEqual (session.bpm, savedBpm) ? savedTempoOrigin : TempoOrigin::manual;
+    engine.setBpm (session.bpm);
+    syncBpmSlider (getPosition());
+}
+
+void SessionScreen::setSectionBpm (double bpm)
+{
+    bpm = juce::jlimit (Session::minBpm, Session::maxBpm, bpm);
+    const auto section = tempoSectionAt (getPosition());
+    switch (section.kind)
+    {
+        case TempoSection::Kind::base:
+            setBaseBpm (bpm);
+            return;
+        case TempoSection::Kind::timed:
+            session.bpmChanges[(size_t) section.index].bpm = bpm;
+            updateBpmMarks();
+            break;
+        case TempoSection::Kind::score:
+            Session::setScoreTempoEdit (session.scoreTempoEdits, { section.beat, bpm });
+            break;
+    }
+    updateEngineTempoMap();   // メトロノーム・タブ譜のカーソルに、すぐ反映する
+}
+
+// BPM のつまみの表示を、針がいる区間の BPM にする (作者の指示 2026-12-21)。
+// 針を別の区間へ動かしたとき・再生で区間が変わったときに変わる。つまみを触っている間は変えない
+void SessionScreen::syncBpmSlider (double position)
+{
+    if (bpmSlider.isMouseButtonDown())
         return;
-    shownTempoText = text;
-    bpmLabel.setText (text, juce::dontSendNotification);
+    const auto now = std::round (tempoAt (position));
+    if (now <= 0.0 || juce::exactlyEqual (now, bpmSlider.getValue()))
+        return;
+    const juce::ScopedValueSetter<bool> syncing (syncingBpmSlider, true);
+    bpmSlider.setValue (now, juce::sendNotificationSync);
 }
 
 void SessionScreen::updateBpmMarks()
@@ -2497,8 +2580,9 @@ void SessionScreen::tap()
 {
     if (const auto bpm = tapTempo.tap (juce::Time::getMillisecondCounterHiRes()))
     {
-        bpmSlider.setValue (std::round (*bpm), juce::sendNotificationSync);
-        session.tempoOrigin = TempoOrigin::tap;
+        setSectionBpm (std::round (*bpm));   // 針がいる区間の BPM (曲の最初なら曲の BPM)
+        if (tempoSectionAt (getPosition()).kind == TempoSection::Kind::base)
+            session.tempoOrigin = TempoOrigin::tap;
     }
 }
 
@@ -2917,7 +3001,7 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
     const auto near = timeline.toneMarkNear (clickedSeconds);
     enum { presetBase = 100, removeId = 1, removeAllId = 2,
            metronomeStartId = 10, metronomeClearId = 11, sourceStartId = 12, sourceEndId = 13, sourceStartClearId = 14, sourceEndClearId = 15,
-           bpmAddId = 20, bpmRemoveId = 21, bpmRemoveAllId = 22 };
+           bpmAddId = 20, bpmRemoveId = 21, bpmRemoveAllId = 22, bpmResetScoreId = 23 };
 
     juce::PopupMenu presets;
     bool anyPreset = false;
@@ -2967,6 +3051,8 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
         menu.addItem (bpmRemoveId, "この BPM の変化 ("_jp + formatTime (session.bpmChanges[(size_t) nearBpm].ms / 1000.0) + " → "
                                        + juce::String (juce::roundToInt (session.bpmChanges[(size_t) nearBpm].bpm)) + ") を消す"_jp);
     menu.addItem (bpmRemoveAllId, "BPM の変化をすべて消す"_jp, ! session.bpmChanges.empty());
+    if (! session.scoreTempoEdits.empty())
+        menu.addItem (bpmResetScoreId, "タブ譜のテンポの区間で変えた BPM を元に戻す"_jp);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                         [safe = juce::Component::SafePointer (this), position, near, nearBpm, backing = session.backingActive] (int result)
@@ -2983,6 +3069,7 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
                 safe->updateBpmMarks();
                 return;
             case bpmRemoveAllId:     safe->session.bpmChanges.clear(); safe->updateBpmMarks(); return;
+            case bpmResetScoreId:    safe->session.scoreTempoEdits.clear(); return;
             case metronomeStartId:   safe->setMetronomeStartHere (position); return;
             case metronomeClearId:   safe->clearMetronomeStart(); return;
             case sourceStartId:      safe->setSourceRangeHere (true, position); return;
@@ -4493,7 +4580,7 @@ void SessionScreen::timerCallback()
 
     // 小節・拍 (一定テンポ + ずらし。設計書 3.1)。動画モードでメトロノームの開始位置があれば、そこが 1小節目
     updateEngineTempoMap();
-    updateCurrentTempoLabel (position);
+    syncBpmSlider (position);
     const auto beats = isBarMode() ? secondsToBeats (position - getMetronomeOffsetSeconds())   // テンポの変化に合わせる
                      : usesBpmChanges() ? bpmTempoMap.beatsAt (position - getMetronomeOffsetSeconds(), session.bpm)   // 再生バーの BPM の変化
                                         : (position - getMetronomeOffsetSeconds()) * session.bpm / 60.0;
@@ -4659,7 +4746,7 @@ void SessionScreen::placeWebViews()
     const bool scoreTargetVisible = ! swapped ? mainFree : (sidePanelVisible && cardOpen);
 
     if (isYouTube() && canShow && videoTargetVisible)
-        youtube.placeOver (videoTarget);
+        youtube.placeOver (videoTarget, videoFillsWidth());   // 右のパネルを隠しているときは、ウィンドウの左右いっぱい
     else
         youtube.hide();
     youtube.setPanelButtonShown (videoFillsWidth());

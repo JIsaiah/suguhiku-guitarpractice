@@ -74,7 +74,17 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     cancelButton.setButtonText ("キャンセル"_jp);
     startButton.setButtonText ("練習を始める"_jp);
     cancelButton.onClick = [this] { if (onCancel != nullptr) onCancel(); };
-    startButton.onClick = [this] { if (onStart != nullptr) onStart (session); };
+    startButton.onClick = [this]
+    {
+        if (onStart == nullptr)
+            return;
+
+        // 左の大きな枠は、入れたものに合わせる (作者の指示 2026-12-21): タブ譜があればタブ譜、
+        // タブ譜が無く音源 (YouTube の URL・ファイル) だけなら音源 (「＋ タブ譜を選択」ではなく)
+        auto created = session;
+        created.videoInMainArea = created.scorePath.isEmpty() && created.sourceType != SourceType::none;
+        onStart (created);
+    };
     addAndMakeVisible (cancelButton);
     addAndMakeVisible (startButton);
 

@@ -32,7 +32,9 @@ public:
     void prepare();
 
     // 練習画面の target の上に表示する。target の位置・大きさが変わったら、もう一度呼ぶ
-    void placeOver (juce::Component& target);
+    // fullWidth: 高さは target に合わせ、左右はウィンドウ (親) の端から端まで広げる
+    // (右のパネルを隠して動画を左右いっぱいに出すとき。作者の指示 2026-12-21)
+    void placeOver (juce::Component& target, bool fullWidth = false);
     void hide();
 
     //==== 操作 (メッセージスレッドから) ====

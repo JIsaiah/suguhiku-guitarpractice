@@ -489,8 +489,17 @@ private:
     TempoMap bpmTempoMap;                  // BPM の変化を拍の位置に直したもの (メトロノームの起点から数える)。
                                            // タブ譜モードでは、タブ譜のテンポの変化と合わせたもの (TempoMap::mergeTimedChanges)
     double tempoAt (double seconds) const; // その位置の今のテンポ (BPM。タブ譜のテンポの変化・再生バーの BPM の変化を入れる)
-    void updateCurrentTempoLabel (double position);   // BPM の欄の名前に、今のテンポを出す (つまみと違うとき)
-    juce::String shownTempoText = "BPM";
+
+    // テンポの区間 (作者の指示 2026-12-21): BPM のつまみは、再生の針がいる区間の BPM を出し、動かすとその区間の BPM を変える。
+    //   base: 曲の最初 (どの変化より前)。つまみの値そのもの (session.bpm。タブ譜のテンポの変化も同じ割合で変わる)
+    //   timed: 再生バーに置いた BPM の変化 (session.bpmChanges[index])
+    //   score: タブ譜 (.gp) に書かれたテンポの変化 (タブ譜モードだけ。session.scoreTempoEdits に beat で覚える)
+    struct TempoSection { enum class Kind { base, timed, score } kind = Kind::base; int index = -1; double beat = 0.0; };
+    TempoSection tempoSectionAt (double seconds) const;
+    void setSectionBpm (double bpm);           // 針がいる区間の BPM を変える (BPM のつまみ・TAP から)
+    void setBaseBpm (double bpm);              // 曲の最初の BPM (session.bpm) を変える
+    void syncBpmSlider (double position);      // つまみの表示を、針がいる区間の BPM にする (触っていないとき)
+    bool syncingBpmSlider = false;             // つまみの表示を合わせている最中 (区間の BPM を変えない)
     juce::String bpmTempoMapKey;           // 作ったときの BPM・起点・変化 (変わったか見る)
     int bpmTempoMapVersion = 0;
     void applyToneChanges (double position, bool playing);   // タイマーから
