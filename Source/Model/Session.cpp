@@ -32,6 +32,27 @@ namespace
         return changes;
     }
 
+    juce::var tempoEditsToVar (const std::vector<Session::ScoreTempoEdit>& edits)
+    {
+        juce::Array<juce::var> list;
+        for (const auto& e : edits)
+            list.add (juce::Array<juce::var> { e.beat, e.bpm });
+        return list;
+    }
+
+    std::vector<Session::ScoreTempoEdit> tempoEditsFromVar (const juce::var& value)
+    {
+        std::vector<Session::ScoreTempoEdit> edits;
+        if (const auto* list = value.getArray())
+            for (const auto& item : *list)
+                if (edits.size() >= (size_t) Session::maxListItems)
+                    break;
+                else if (const auto* e = item.getArray(); e != nullptr && e->size() >= 2
+                         && std::isfinite ((double) (*e)[0]) && std::isfinite ((double) (*e)[1]) && (double) (*e)[0] > 0.0)
+                    Session::setScoreTempoEdit (edits, { (double) (*e)[0], (double) (*e)[1] });
+        return edits;
+    }
+
     std::vector<Session::PdfRepeat> repeatsFromVar (const juce::var& value)
     {
         std::vector<Session::PdfRepeat> repeats;
@@ -58,8 +79,12 @@ void Session::limitValues()
     limit (mixSource, 0.0, 1.0, 1.0);           // 音源は 100% まで (スライダーと同じ)
     limit (mixGuitar, 0.0, 1.5, 1.0);
     limit (mixMetronome, 0.0, 1.5, 0.8);
-    limit (mixLeadTab, 0.0, 1.5, 1.0);
-    limit (mixBackingTab, 0.0, 1.5, 1.0);
+    for (auto& t : tabs)
+    {
+        limit (t.midiVolume, 0.0, 1.5, 1.0);
+        t.preset = juce::jlimit (0, numToneSlots, t.preset);
+        t.name = t.name.substring (0, maxPartNameLength);
+    }
     limit (inputGainDb, minInputGainDb, maxInputGainDb, 0.0);
     limit (noiseGateDb, minNoiseGateDb, maxNoiseGateDb, minNoiseGateDb);
     for (auto& slot : toneSlots)
@@ -162,19 +187,24 @@ juce::var Session::toVar() const
         { "last_opened", lastOpened.toMilliseconds() > 0 ? lastOpened.toISO8601 (true) : juce::String() },
         { "created",     created.toMilliseconds() > 0 ? created.toISO8601 (true) : juce::String() },
         { "source",   source },
-        { "score",    makeObject ({ { "path", scorePath }, { "track_index", scoreTrackIndex },
-                                    { "pdf_speed_percent", pdfSpeedPercent },
-                                    { "pdf_backing_path", pdfBackingPath },
-                                    { "pdf_repeats", repeatsToVar (pdfRepeats) },
-                                    { "pdf_backing_repeats", repeatsToVar (pdfBackingRepeats) },
-                                    // リード・バッキング
-                                    { "lead_track", leadTrack }, { "backing_track", backingTrack },
-                                    { "active", backingActive ? "backing" : "lead" },
-                                    { "lead_preset", leadPreset }, { "backing_preset", backingPreset },
-                                    { "lead_name", leadName }, { "backing_name", backingName } }) },
-        // 音色の自動切り替え: [位置 (ms), プリセット] の並び。tone_changes がリード、backing_tone_changes がバッキング
-        { "tone_changes", toneChangesToVar (toneChanges) },
-        { "backing_tone_changes", toneChangesToVar (backingToneChanges) },
+        // path は一覧の「形式」のために、ファイルのある最初のタブのものを書く (タブの中身は tabs)
+        { "score",    makeObject ({ { "path", scorePaths()[0] },
+                                    { "pdf_speed_percent", pdfSpeedPercent } }) },
+        // タブ譜のタブ (作者の指示 2026-12-25)。音色の自動切り替えは [位置 (ms), プリセット]、
+        // PDF の繰り返しは [始め, 終わり, 回数]、区間の BPM は [拍, BPM] の並び
+        { "tabs", [this]
+            {
+                juce::Array<juce::var> list;
+                for (const auto& t : tabs)
+                    list.add (makeObject ({ { "name", t.name }, { "path", t.path }, { "track", t.track },
+                                            { "preset", t.preset },
+                                            { "tone_changes", toneChangesToVar (t.toneChanges) },
+                                            { "pdf_repeats", repeatsToVar (t.pdfRepeats) },
+                                            { "tempo_edits", tempoEditsToVar (t.tempoEdits) },
+                                            { "midi_volume", t.midiVolume }, { "midi_muted", t.midiMuted } }));
+                return juce::var (list);
+            }() },
+        { "active_tab", activeTab },
         { "tone_slots", [this]
             {
                 // 音色のプリセット 1・2・3 (空きは null)
@@ -197,14 +227,6 @@ juce::var Session::toVar() const
                                             for (const auto& c : bpmChanges)
                                                 list.add (juce::Array<juce::var> { c.ms, c.bpm });
                                             return juce::var (list);
-                                        }() },
-                                    // タブ譜のテンポの区間ごとに直した BPM: [区間が始まる拍, BPM] の並び
-                                    { "score_edits", [this]
-                                        {
-                                            juce::Array<juce::var> list;
-                                            for (const auto& e : scoreTempoEdits)
-                                                list.add (juce::Array<juce::var> { e.beat, e.bpm });
-                                            return juce::var (list);
                                         }() } }) },
         { "playback", makeObject ({ { "speed_percent", speedPercent } }) },
         { "sync",     makeObject ({ { "offset_ms", syncOffsetMs }, { "score_offset_ms", scoreOffsetMs },
@@ -214,9 +236,7 @@ juce::var Session::toVar() const
         { "layout",   makeObject ({ { "video_in_main_area", videoInMainArea } }) },
         { "loop",     makeObject ({ { "a_ms", loopStartMs }, { "b_ms", loopEndMs }, { "enabled", loopEnabled } }) },
         { "mixer",    makeObject ({ { "source", mixSource }, { "guitar", mixGuitar }, { "metronome", mixMetronome },
-                                    { "lead_tab", mixLeadTab }, { "backing_tab", mixBackingTab },
-                                    { "source_muted", muteSource }, { "guitar_muted", muteGuitar },
-                                    { "lead_tab_muted", muteLeadTab }, { "backing_tab_muted", muteBackingTab } }) },
+                                    { "source_muted", muteSource }, { "guitar_muted", muteGuitar } }) },
         { "tone",     makeObject ({ { "type", tonePresetId == "nam" ? "nam" : tonePresetId == "tone3000" ? "vst3" : "builtin" },
                                     { "preset_id", tonePresetId },
                                     { "nam_model", namModelPath },
@@ -253,17 +273,12 @@ Session Session::fromVar (const juce::var& value)
     s.lengthSeconds = getOr<double> (source["length_sec"], 0.0);
 
     const auto& score = value["score"];
-    s.scorePath = getOr<juce::String> (score["path"], {});
-    s.scoreTrackIndex = getOr<int> (score["track_index"], 0);
     // 流れる速さ: 前の版は「1画面 ○ 小節」(pdf_bars_per_screen) で保存していたので、同じ速さの % に直して読む
     if (! score["pdf_speed_percent"].isVoid())
         s.pdfSpeedPercent = getOr<int> (score["pdf_speed_percent"], 100);
     else if (const auto bars = getOr<int> (score["pdf_bars_per_screen"], 0); bars > 0)
         s.pdfSpeedPercent = juce::roundToInt (100.0 * pdfBarsPerScreenAt100 / bars);
     s.pdfSpeedPercent = juce::jlimit (minPdfSpeedPercent, maxPdfSpeedPercent, s.pdfSpeedPercent);
-    s.pdfRepeats = repeatsFromVar (score["pdf_repeats"]);
-    s.pdfBackingRepeats = repeatsFromVar (score["pdf_backing_repeats"]);
-    s.pdfBackingPath = getOr<juce::String> (score["pdf_backing_path"], {});
 
     const auto& tempo = value["tempo"];
     s.bpm = getOr<double> (tempo["bpm"], 120.0);
@@ -279,13 +294,6 @@ Session Session::fromVar (const juce::var& value)
                 break;   // 多すぎる (作り変えたファイル) ときは、それ以上読まない
             else if (const auto* c = item.getArray(); c != nullptr && c->size() >= 2 && std::isfinite ((double) (*c)[1]))
                 addBpmChange (s.bpmChanges, { (int) (*c)[0], (double) (*c)[1] });
-    if (const auto* edits = tempo["score_edits"].getArray())
-        for (const auto& item : *edits)
-            if (s.scoreTempoEdits.size() >= (size_t) maxListItems)
-                break;
-            else if (const auto* e = item.getArray(); e != nullptr && e->size() >= 2
-                     && std::isfinite ((double) (*e)[0]) && std::isfinite ((double) (*e)[1]) && (double) (*e)[0] > 0.0)
-                setScoreTempoEdit (s.scoreTempoEdits, { (double) (*e)[0], (double) (*e)[1] });
 
     s.speedPercent = getOr<int> (value["playback"]["speed_percent"], 100);
     s.syncOffsetMs = getOr<int> (value["sync"]["offset_ms"], 0);
@@ -305,12 +313,8 @@ Session Session::fromVar (const juce::var& value)
     s.mixSource = getOr<double> (mixer["source"], 1.0);
     s.mixGuitar = getOr<double> (mixer["guitar"], 1.0);
     s.mixMetronome = getOr<double> (mixer["metronome"], 0.8);
-    s.mixLeadTab = getOr<double> (mixer["lead_tab"], 1.0);
-    s.mixBackingTab = getOr<double> (mixer["backing_tab"], 1.0);
     s.muteSource = getOr<bool> (mixer["source_muted"], false);
     s.muteGuitar = getOr<bool> (mixer["guitar_muted"], false);
-    s.muteLeadTab = getOr<bool> (mixer["lead_tab_muted"], true);        // 項目が無い (古い) ファイルも、はじめはミュート
-    s.muteBackingTab = getOr<bool> (mixer["backing_tab_muted"], true);
 
     const auto& tone = value["tone"];
     s.tonePresetId = getOr<juce::String> (tone["preset_id"], "clean-01");
@@ -319,18 +323,74 @@ Session Session::fromVar (const juce::var& value)
     s.inputGainDb = getOr<double> (tone["input_gain_db"], 0.0);
     s.noiseGateDb = getOr<double> (tone["noise_gate_db"], -90.0);
 
-    // リード・バッキング (無い古いファイルは -1 = これから決める)
-    const auto& parts = value["score"];
-    s.leadTrack = getOr<int> (parts["lead_track"], -1);
-    s.backingTrack = getOr<int> (parts["backing_track"], -1);
-    s.backingActive = getOr<juce::String> (parts["active"], "lead") == "backing";
-    s.leadPreset = juce::jlimit (0, numToneSlots, getOr<int> (parts["lead_preset"], 0));
-    s.backingPreset = juce::jlimit (0, numToneSlots, getOr<int> (parts["backing_preset"], 0));
-    s.leadName = getOr<juce::String> (parts["lead_name"], {}).substring (0, maxPartNameLength);
-    s.backingName = getOr<juce::String> (parts["backing_name"], {}).substring (0, maxPartNameLength);
+    // タブ譜のタブ
+    if (const auto* list = value["tabs"].getArray(); list != nullptr && ! list->isEmpty())
+    {
+        s.tabs.clear();
+        for (const auto& item : *list)
+        {
+            if (s.tabs.size() >= (size_t) maxTabs || ! item.isObject())
+                continue;
+            ScoreTab t;
+            t.name = getOr<juce::String> (item["name"], {});
+            t.path = getOr<juce::String> (item["path"], {});
+            t.track = getOr<int> (item["track"], -1);
+            t.preset = getOr<int> (item["preset"], 0);
+            t.toneChanges = toneChangesFromVar (item["tone_changes"]);
+            t.pdfRepeats = repeatsFromVar (item["pdf_repeats"]);
+            t.tempoEdits = tempoEditsFromVar (item["tempo_edits"]);
+            t.midiVolume = getOr<double> (item["midi_volume"], 1.0);
+            t.midiMuted = getOr<bool> (item["midi_muted"], true);
+            s.tabs.push_back (std::move (t));
+        }
+        if (s.tabs.empty())
+            s.tabs.emplace_back();
+        s.activeTab = juce::jlimit (0, (int) s.tabs.size() - 1, getOr<int> (value["active_tab"], 0));
+    }
+    else
+    {
+        // 前の版 (リード・バッキング) のファイル: リードをタブ 1、バッキングをタブ 2 にする。
+        // .gp はリード・バッキングで同じファイルの別のトラック、PDF は 1つ目・2つ目のファイル
+        const auto& oldMixer = value["mixer"];
+        const auto path = getOr<juce::String> (score["path"], {});
+        const auto pdf = path.endsWithIgnoreCase (".pdf");
+        const auto backingPdf = getOr<juce::String> (score["pdf_backing_path"], {});
+        const auto leadTrack = getOr<int> (score["lead_track"], -1);
+        const auto backingTrack = getOr<int> (score["backing_track"], -1);
+        const auto tempoEdits = tempoEditsFromVar (tempo["score_edits"]);
 
-    s.toneChanges = toneChangesFromVar (value["tone_changes"]);
-    s.backingToneChanges = toneChangesFromVar (value["backing_tone_changes"]);
+        ScoreTab lead;
+        lead.name = getOr<juce::String> (score["lead_name"], {});
+        lead.path = path;
+        lead.track = pdf ? -1 : leadTrack;
+        lead.preset = getOr<int> (score["lead_preset"], 0);
+        lead.toneChanges = toneChangesFromVar (value["tone_changes"]);
+        lead.pdfRepeats = repeatsFromVar (score["pdf_repeats"]);
+        lead.tempoEdits = tempoEdits;
+        lead.midiVolume = getOr<double> (oldMixer["lead_tab"], 1.0);
+        lead.midiMuted = getOr<bool> (oldMixer["lead_tab_muted"], true);
+
+        ScoreTab backing;
+        backing.name = getOr<juce::String> (score["backing_name"], {});
+        backing.path = pdf ? backingPdf : path;
+        backing.track = pdf ? -1 : backingTrack;
+        backing.preset = getOr<int> (score["backing_preset"], 0);
+        backing.toneChanges = toneChangesFromVar (value["backing_tone_changes"]);
+        backing.pdfRepeats = repeatsFromVar (score["pdf_backing_repeats"]);
+        backing.tempoEdits = tempoEdits;
+        backing.midiVolume = getOr<double> (oldMixer["backing_tab"], 1.0);
+        backing.midiMuted = getOr<bool> (oldMixer["backing_tab_muted"], true);
+
+        const auto hasBacking = path.isNotEmpty() && (pdf ? backingPdf.isNotEmpty() : backingTrack >= 0);
+        const auto hasLead = ! (hasBacking && ! pdf && leadTrack < 0);   // バッキングだけのセッション
+
+        s.tabs.clear();
+        if (hasLead)
+            s.tabs.push_back (lead);
+        if (hasBacking)
+            s.tabs.push_back (backing);
+        s.activeTab = hasLead && hasBacking && getOr<juce::String> (score["active"], "lead") == "backing" ? 1 : 0;
+    }
 
     if (const auto* slots = value["tone_slots"].getArray())
         for (int i = 0; i < juce::jmin (numToneSlots, slots->size()); ++i)
@@ -361,25 +421,104 @@ Session Session::fromVar (const juce::var& value)
     return s;
 }
 
-bool Session::setScoreFiles (juce::Array<juce::File> files)
+void Session::ScoreTab::setFile (const juce::String& newPath)
+{
+    path = newPath;
+    track = -1;
+    pdfRepeats.clear();
+    tempoEdits.clear();   // 区間ごとに直した BPM は、前のタブ譜の拍の位置なので使えない
+}
+
+bool Session::hasAnyScore() const
+{
+    return std::any_of (tabs.begin(), tabs.end(), [] (const ScoreTab& t) { return t.hasFile(); });
+}
+
+juce::StringArray Session::scorePaths() const
+{
+    juce::StringArray paths;
+    for (const auto& t : tabs)
+        if (t.hasFile())
+            paths.add (t.path);
+    return paths;
+}
+
+int Session::addTab()
+{
+    if ((int) tabs.size() >= maxTabs)
+        return -1;
+    tabs.emplace_back();
+    return (int) tabs.size() - 1;
+}
+
+void Session::removeTab (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) tabs.size()))
+        return;
+
+    if (tabs.size() == 1)
+    {
+        tabs[0] = ScoreTab();   // 最後の 1 つは、空のタブにする
+        activeTab = 0;
+        return;
+    }
+
+    tabs.erase (tabs.begin() + index);
+    if (activeTab > index || activeTab >= (int) tabs.size())
+        activeTab = juce::jmax (0, activeTab - 1);
+}
+
+void Session::moveTab (int from, int to)
+{
+    const auto n = (int) tabs.size();
+    if (! juce::isPositiveAndBelow (from, n) || ! juce::isPositiveAndBelow (to, n) || from == to)
+        return;
+
+    auto moved = std::move (tabs[(size_t) from]);
+    tabs.erase (tabs.begin() + from);
+    tabs.insert (tabs.begin() + to, std::move (moved));
+
+    // 今のタブは、同じタブを指したまま
+    if (activeTab == from)
+        activeTab = to;
+    else if (from < activeTab && to >= activeTab)
+        --activeTab;
+    else if (from > activeTab && to <= activeTab)
+        ++activeTab;
+}
+
+juce::String Session::defaultTabName (int index)
+{
+    return juce::String::fromUTF8 ("タブ ") + juce::String (index + 1);
+}
+
+int Session::setScoreFiles (juce::Array<juce::File> files)
 {
     files.removeIf ([] (const juce::File& f) { return f == juce::File(); });
     if (files.isEmpty())
-        return false;
+        return 0;
 
-    scoreTempoEdits.clear();   // 区間ごとに直した BPM は、前のタブ譜の拍の位置なので使えない
-
-    // ファイルを選ぶ画面は、選んだ順に返すとは限らないので、名前の順にする (01.pdf → リード、02.pdf → バッキング)
+    // ファイルを選ぶ画面は、選んだ順に返すとは限らないので、名前の順にする (01.pdf → 今のタブ、02.pdf → 新しいタブ)
     std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
                { return a.getFileName().compareNatural (b.getFileName()) < 0; });
 
+    tab().setFile (files[0].getFullPathName());
+
+    // PDF をいくつか選んだときだけ、2 つ目からを新しいタブにする (Guitar Pro などは 1 つ目だけ)
+    int added = 0;
     const auto isPdf = [] (const juce::File& f) { return f.hasFileExtension ("pdf"); };
-    scorePath = files[0].getFullPathName();
-    pdfBackingPath = files.size() >= 2 && isPdf (files[0]) && isPdf (files[1]) ? files[1].getFullPathName() : juce::String();
-    backingActive = false;
-    pdfRepeats.clear();
-    pdfBackingRepeats.clear();
-    return pdfBackingPath.isNotEmpty();
+    if (isPdf (files[0]))
+        for (int i = 1; i < files.size(); ++i)
+        {
+            if (! isPdf (files[i]))
+                continue;
+            const auto index = addTab();
+            if (index < 0)
+                break;
+            tabs[(size_t) index].setFile (files[i].getFullPathName());
+            ++added;
+        }
+    return added;
 }
 
 bool Session::addPdfRepeat (std::vector<PdfRepeat>& repeats, PdfRepeat repeat)

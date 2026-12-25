@@ -51,7 +51,13 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     sourceFileButton.onClick = [this] { chooseSourceFile(); };
     youtubeButton.onClick = [this] { pasteYouTubeUrl(); };
     scoreFileButton.onClick = [this] { chooseScoreFile(); };
-    scoreClearButton.onClick = [this] { session.scorePath = {}; session.pdfBackingPath = {}; bpmNote.setText ({}, juce::dontSendNotification); updateState(); };
+    scoreClearButton.onClick = [this]
+    {
+        session.tabs = { Session::ScoreTab() };   // タブ譜のタブを、空のタブ 1 つに戻す
+        session.activeTab = 0;
+        bpmNote.setText ({}, juce::dontSendNotification);
+        updateState();
+    };
     for (auto* button : { &sourceFileButton, &youtubeButton, &scoreFileButton, &scoreClearButton })
         addAndMakeVisible (button);
 
@@ -82,7 +88,7 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
         // 左の大きな枠は、入れたものに合わせる (作者の指示 2026-12-21): タブ譜があればタブ譜、
         // タブ譜が無く音源 (YouTube の URL・ファイル) だけなら音源 (「＋ タブ譜を選択」ではなく)
         auto created = session;
-        created.videoInMainArea = created.scorePath.isEmpty() && created.sourceType != SourceType::none;
+        created.videoInMainArea = ! created.hasAnyScore() && created.sourceType != SourceType::none;
         onStart (created);
     };
     addAndMakeVisible (cancelButton);
@@ -139,7 +145,7 @@ void SessionSetupScreen::chooseScoreFile()
     fileChooser = std::make_unique<juce::FileChooser> ("タブ譜ファイルを選ぶ"_jp, juce::File(),
                                                        "*.gp;*.pdf;*.gpx;*.gp5;*.gp4;*.gp3;*.musicxml;*.xml");   // .pdf も
 
-    // PDF は2つまで選べる (作者の指示: 名前の順で1つ目がリード、2つ目がバッキング)
+    // PDF はいくつか選べる (名前の順で 1 つ目がタブ 1、2 つ目からがタブ 2〜5)
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::canSelectMultipleItems,
                               [this] (const juce::FileChooser& chooser)
@@ -148,6 +154,8 @@ void SessionSetupScreen::chooseScoreFile()
                                   if (files.isEmpty())
                                       return;
 
+                                  session.tabs = { Session::ScoreTab() };   // 選び直したら、タブも作り直す
+                                  session.activeTab = 0;
                                   session.setScoreFiles (files);
                                   updateState();
                                   readScoreDetails();
@@ -157,13 +165,13 @@ void SessionSetupScreen::chooseScoreFile()
 void SessionSetupScreen::readScoreDetails()
 {
     bpmNote.setText ("タブ譜を読んでいます…"_jp, juce::dontSendNotification);
-    const auto path = session.scorePath;
+    const auto path = session.scorePath();
 
     // 練習画面に移ると、練習画面が自分の処理に置き換える。この画面が先に消えても落ちないよう SafePointer で見る
     // (この画面のデストラクタでは消さない。新しい画面が作られたあとに古い画面が消えるため、練習画面の処理を消してしまう)
     scoreReader.onLoaded = [safe = juce::Component::SafePointer (this), path] (double tempo)
     {
-        if (safe == nullptr || safe->session.scorePath != path)
+        if (safe == nullptr || safe->session.scorePath() != path)
             return;
 
         auto& s = *safe;
@@ -228,11 +236,12 @@ void SessionSetupScreen::updateState()
 
     // ポップアップは幅が狭いので、ファイル名だけ出す (場所はツールチップ)
     sourceValue.setTooltip (session.sourceType == SourceType::local ? session.sourcePath : session.youtubeUrl);
-    scoreValue.setText (session.scorePath.isEmpty() ? "(なし)"_jp
-                        : session.hasPdfBacking() ? "リード: "_jp + juce::File (session.scorePath).getFileName()
-                                                    + "　バッキング: "_jp + juce::File (session.pdfBackingPath).getFileName()
-                        : juce::File (session.scorePath).getFileName(), juce::dontSendNotification);
-    scoreValue.setTooltip (session.scorePath);
+    // タブ譜のファイルの名前 (タブがいくつかなら「、」でつなぐ)
+    juce::StringArray scoreNames;
+    for (const auto& path : session.scorePaths())
+        scoreNames.add (juce::File (path).getFileName());
+    scoreValue.setText (scoreNames.isEmpty() ? "(なし)"_jp : scoreNames.joinIntoString ("、"_jp), juce::dontSendNotification);
+    scoreValue.setTooltip (session.scorePaths().joinIntoString ("\n"));
 
     // 必須は曲名だけ (作者の指示)。音源もタブ譜も無いまま作ると、練習画面のタブ譜の枠で選んでもらう
     startButton.setEnabled (session.title.isNotEmpty());

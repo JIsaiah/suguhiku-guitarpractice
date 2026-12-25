@@ -18,6 +18,7 @@
 #include "../Audio/ScoreClock.h"
 #include "SetlistBar.h"
 #include "PracticeViews.h"
+#include "TrackTabBar.h"
 #include "TunerPanel.h"
 #include "ToneDetailPanel.h"
 #include "PluginToneCard.h"
@@ -255,27 +256,29 @@ private:
     std::vector<juce::Rectangle<int>> bottomBarRestBounds, bottomRestDividers;
 
     void sendTabTracks();      // タブ譜の音 (MIDI) で鳴らすトラック・音量・ミュートを、タブ譜のページに送る
-    bool hasLeadTab() const noexcept    { return session.scorePath.isNotEmpty() && session.leadTrack >= 0; }
-    bool hasBackingTab() const noexcept { return session.scorePath.isNotEmpty() && session.backingTrack >= 0; }
     void applyGuitarGain();   // ミキサーの「ギター」の値とミュートを、エンジンに送る
 
-    //==== リード・バッキング (1つのセッションで2つのタブ譜。作者の指示) ====
-    void setUpParts();                         // タブ譜を読み込んだあとに、リード・バッキングのトラックを決める
-    // トラックを選ぶ画面。required: 新しくタブ譜を入れたとき (キャンセルできない。どちらかを必ず選ぶ。作者の指示)。
-    // false: リード・バッキングのボタンの右クリックの「選び直す」
-    void chooseParts (bool required);
-    void switchPart (bool backing, bool fromUser);
-    juce::File currentScoreFile() const { return juce::File (session.currentScorePath()); }   // 今表示するタブ譜
+    //==== タブ譜のタブ (作者の指示 2026-12-25。ブラウザのタブのように最大 5 つ。前のリード・バッキング) ====
+    TrackTabBar trackTabs;
+    juce::String loadedScorePath;              // タブ譜のページに読み込んだファイル (タブを切り替えたとき、同じなら読み直さない)
+    void setUpTabTrack();                      // タブ譜を読み込んだあとに、今のタブのトラックを決める
+    void chooseTabTrack (bool justLoaded);     // 今のタブの Guitar Pro のトラックを選ぶ画面
+    void selectTab (int index, bool fromUser); // タブを切り替える (fromUser: 自分で押した。そのタブのプリセットの音色にする)
+    void stepTab (int direction);              // Shift+Tab: 次のタブへ (最後の次は最初)
+    void addScoreTab();                        // 「＋」: 空のタブを足して、そこにする
+    void showTabMenu (int index);              // タブの右クリック: 名前・トラック・ファイル・タブ譜を外す・タブを消す
+    void removeScoreTab (int index);
+    void moveScoreTab (int from, int to);
+    juce::String tabName (int index) const;    // タブの文字 (作者が付けた名前。無ければトラックの名前・ファイルの名前)
+    void renameTab (int index);
+    void updateTrackTabs();                    // タブ・ミキサーのタブ譜の音の行・音色の切り替えの印を、今のタブに合わせる
+    std::vector<int> midiRowTabs;              // ミキサーのタブ譜の音の行が、どのタブのものか (今のファイルの .gp のタブ)
+    juce::File currentScoreFile() const { return juce::File (session.scorePath()); }   // 今表示するタブ譜
     // 今のタブ譜のファイルがあるか。ディスクに聞くのは1秒に1回まで (再生位置を読むたびに呼ばれるため)。パスが変われば聞き直す
     bool currentScoreFileExists() const;
     mutable juce::String scoreExistsPath;
     mutable bool scoreExists = false;
     mutable double scoreExistsCheckedMs = 0.0;
-    void choosePdfPart (bool backing);        // PDF のリード・バッキングの PDF を選ぶ
-    void showPdfPartMenu (bool backing);
-    void showPartMenu (bool backing);         // リード・バッキングの右クリック: 名前を変更・トラックを選ぶ
-    juce::String partName (bool backing) const;   // ボタンの名前 (作者が付けた名前。無ければ「リード」「バッキング」)
-    void renamePart (bool backing);
     void askName (const juce::String& title, const juce::String& initial, int maxLength, std::function<void (const juce::String&)> onOk);
     ToneType currentToneType() const;      // PDF のリード・バッキングのボタンの右クリック
     void sendPdfRepeats();                    // 今の PDF の繰り返しをページに送る
@@ -284,22 +287,19 @@ private:
     void insertIntoScore (const GpScoreEdit::NoteEdit& place, bool bar);
     void undoInsert();                        // 最後の挿入 (と、そのあとの編集) を元に戻す
     double pdfPendingRepeatStart = -1.0;      // 「ここから繰り返し」だけ置いた始め (-1 = なし。保存しない)
-    void resetParts();                         // 別のタブ譜にしたとき
-    int activePartTrack() const;               // 今のパートのトラック (-1 = なし)
-    void updatePartButtons();
-    std::unique_ptr<AppDialog> partsWindow;
+    std::unique_ptr<AppDialog> partsWindow;   // トラックを選ぶ画面
     bool partsChoiceWasClean = false;   // 選ぶ画面を出したとき、ほかに未保存の変更が無かった (選んだらそのまま保存する)
 
     //==== 音色のプリセット 1・2・3 ====
-    // 押す: 空なら今の音色を保存、保存してあればその音色にする。どちらも今のパート (リード・バッキング) に割り当てる
+    // 押す: 空なら今の音色を保存、保存してあればその音色にする。どちらも今のタブに割り当てる
     void pressPreset (int slot);               // slot: 1〜3
     void savePreset (int slot);
     void applyPreset (int slot);
     void clearPreset (int slot);
     void showPresetMenu (int slot);
     void updatePresetButtons();
-    int& currentPartPreset() { return session.backingActive ? session.backingPreset : session.leadPreset; }
-    int currentPartPresetValue() const { return session.backingActive ? session.backingPreset : session.leadPreset; }
+    int& currentPartPreset() { return session.tab().preset; }
+    int currentPartPresetValue() const { return session.tab().preset; }
 
     // ラジアルメニュー (マウスの左右を同時に、または真ん中のボタンを押し続ける)。並べる操作は開くたびに作る (ミュート中かなどで文字が変わる)
     std::unique_ptr<RadialMenu> radialMenu;
@@ -369,7 +369,7 @@ private:
     // 入れ替え (switch-arrows) はいつも、タブ譜を選ぶ (+) はカードがタブ譜を出しているとき (入れ替え中) だけ
     IconButton swapButton { Icons::switchArrows };
     IconButton scoreChooseButton { Icons::plus };
-    RightClickableButton equalBarsButton;   // 小節を同じ幅で並べる。右クリックで 1 段の小節の数を選ぶ
+    RightClickableIconButton equalBarsButton { Icons::equalBars };   // 小節を同じ幅で並べる (|↔| のアイコン)。右クリックで 1 段の小節の数を選ぶ
     ScoreView scoreView;
     juce::TextButton emptyFileButton, emptyUrlButton;   // 音源もタブ譜も無いときの、真ん中の選ぶボタン
     // 「＋ タブ譜を選択」: 左の大きな枠がタブ譜で、タブ譜が無いときに真ん中に出す (音源も無いときは 3 つ並べる)
@@ -414,14 +414,15 @@ private:
     CardColumn sideContent;
     juce::Label sourceGainLabel, guitarGainLabel, metronomeGainLabel;
     WheelSlider sourceGainSlider, guitarGainSlider, metronomeGainSlider;
-    juce::TextButton sourceMuteButton;   // 音源だけのミュート
-    juce::TextButton guitarMuteButton;   // ギターのミュート (メトロノームには付けない。作者の指示)
+    // ミュートは、スピーカーのアイコン (作者の画像 2026-12-25。ミュート中は斜線のスピーカー)
+    MuteIconButton sourceMuteButton;   // 音源だけのミュート
+    MuteIconButton guitarMuteButton;   // ギターのミュート (メトロノームには付けない。作者の指示)
 
-    // タブ譜の音 (MIDI): リード・バッキングのトラックの音量とミュート (トラックがあるときだけ出す。作者の指示)
-    juce::Label leadTabLabel, backingTabLabel;
-    WheelSlider leadTabSlider, backingTabSlider;
-    juce::TextButton leadTabMuteButton, backingTabMuteButton;
-    bool tabRowsShown = false;   // 並べたときにタブ譜の行を出していたか (変わったら並べ直す)
+    // タブ譜の音 (MIDI): 今のファイルの .gp のタブのトラックの音量とミュート (タブごと。最大 5 行)
+    std::array<juce::Label, Session::maxTabs> tabMidiLabels;
+    std::array<WheelSlider, Session::maxTabs> tabMidiSliders;
+    std::array<MuteIconButton, Session::maxTabs> tabMidiMuteButtons;
+    int tabRowsShown = 0;   // 並べたときのタブ譜の音の行の数 (変わったら並べ直す)
     juce::Label bpmLabel, scoreOffsetLabel, offsetLabel;
     WheelSlider bpmSlider;
     FixedTextButton tapButton;
@@ -430,9 +431,7 @@ private:
     // 上部: チューナー
     IconButton tunerButton { Icons::tuner };   // チューナー (音叉のアイコン。作者の指示)
 
-    // タブ譜の上の左: リード・バッキングの切り替え (作者のレイアウト。機能はまだ)
-    RightClickableButton leadButton, backingButton;   // 右クリックで「トラックを選び直す」
-    // PDF のタブ譜のとき、リード・バッキングの右に出す: タブ譜が流れる速さ (ミキサーと同じ形のスライダー。作者の指示)
+    // PDF のタブ譜のとき、タブの右に出す: タブ譜が流れる速さ (ミキサーと同じ形のスライダー。作者の指示)
     juce::Label pdfSpeedLabel;
     WheelSlider pdfSpeedSlider;
     void updatePdfUi();
@@ -530,7 +529,7 @@ private:
 
     // タブ譜の開始位置 (「ここから流す」。タブ譜の上の「小節を同じ幅に」の左。作者のレイアウト)。
     // 再生バーで選んだ位置に、タブ譜の1小節目を合わせる。右クリックで解除
-    RightClickableButton scoreStartButton;
+    RightClickableIconButton scoreStartButton { Icons::scoreStart };   // ピンのアイコン (作者の画像 2026-12-25)
     void setScoreStartHere();
     void clearScoreStart();
     // 「小節を同じ幅に」の入・切と 1 段の小節の数 (0 = 自動) を決め、覚えてタブ譜に送る
@@ -540,8 +539,8 @@ private:
     void logMetronomeState (const juce::String& event);   // 動作ログに、メトロノームの状態を書く
     void toggleBigMetronome();
     void placeBigMetronome();
-    juce::TextButton loopStartButton, loopEndButton;
-    FixedTextButton loopButton;
+    juce::TextButton loopStartButton, loopEndButton;   // 「A:01:23」のように、決めた時刻も出す (作者の画像 2026-12-25)
+    IconButton loopButton { Icons::loop };             // 繰り返す (ループのアイコン。オンでアクセントの色)
 
     std::unique_ptr<TunerPanel> tunerPanel;
     std::unique_ptr<ToneDetailPanel> tonePanel;

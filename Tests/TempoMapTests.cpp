@@ -132,23 +132,23 @@ public:
         beginTest ("Session: BPM edited per tab tempo section (score_edits)");
         {
             Session s;
-            Session::setScoreTempoEdit (s.scoreTempoEdits, { 230.0, 128.0 });
-            Session::setScoreTempoEdit (s.scoreTempoEdits, { 214.0, 999.0 });   // 300 まで
-            Session::setScoreTempoEdit (s.scoreTempoEdits, { 230.0004, 126.0 }); // 同じ拍: 置き換え
-            expectEquals ((int) s.scoreTempoEdits.size(), 2);
-            expectEquals (s.scoreTempoEdits[0].beat, 214.0);
-            expectEquals (s.scoreTempoEdits[0].bpm, Session::maxBpm);
-            expectEquals (s.scoreTempoEdits[1].bpm, 126.0);
+            Session::setScoreTempoEdit (s.tab().tempoEdits, { 230.0, 128.0 });
+            Session::setScoreTempoEdit (s.tab().tempoEdits, { 214.0, 999.0 });   // 300 まで
+            Session::setScoreTempoEdit (s.tab().tempoEdits, { 230.0004, 126.0 }); // 同じ拍: 置き換え
+            expectEquals ((int) s.tab().tempoEdits.size(), 2);
+            expectEquals (s.tab().tempoEdits[0].beat, 214.0);
+            expectEquals (s.tab().tempoEdits[0].bpm, Session::maxBpm);
+            expectEquals (s.tab().tempoEdits[1].bpm, 126.0);
 
             const auto loaded = Session::fromVar (s.toVar());
-            expectEquals ((int) loaded.scoreTempoEdits.size(), 2);
-            expectEquals (loaded.scoreTempoEdits[1].beat, 230.0004);
-            expectEquals (loaded.scoreTempoEdits[1].bpm, 126.0);
+            expectEquals ((int) loaded.tab().tempoEdits.size(), 2);
+            expectEquals (loaded.tab().tempoEdits[1].beat, 230.0004);
+            expectEquals (loaded.tab().tempoEdits[1].bpm, 126.0);
 
             // 別のタブ譜を入れると消える (拍の位置が合わないため)
             auto changed = loaded;
             changed.setScoreFiles ({ juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("other.gp") });
-            expect (changed.scoreTempoEdits.empty());
+            expect (changed.tab().tempoEdits.empty());
         }
     }
 };

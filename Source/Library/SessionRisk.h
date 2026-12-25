@@ -68,7 +68,8 @@ namespace SessionRisk
 
         // ファイル (ネットワークの場所だけ)
         juce::StringArray files { s.sourceType == SourceType::local ? s.sourcePath : juce::String(),
-                                  s.scorePath, s.pdfBackingPath, s.namModelPath, s.irPath };
+                                  s.namModelPath, s.irPath };
+        files.addArray (s.scorePaths());   // タブ譜のタブ (どのタブのファイルも)
         for (const auto& slot : s.toneSlots)
             files.addArray (juce::StringArray { slot.namModelPath, slot.irPath });
         for (const auto& f : files)
@@ -114,12 +115,10 @@ namespace SessionRisk
             s.sourceType = SourceType::none;
         }
 
-        if (isNetworkPath (s.scorePath))
-        {
-            s.scorePath = {};
-            s.pdfBackingPath = {};
-        }
-        cleanFile (s.pdfBackingPath);
+        // タブ譜のタブ: ネットワークの場所のファイルは外す (タブは残し、「＋ タブ譜を選択」にする)
+        for (auto& t : s.tabs)
+            if (isNetworkPath (t.path))
+                t.setFile ({});
         cleanFile (s.namModelPath);
         cleanFile (s.irPath);
     }

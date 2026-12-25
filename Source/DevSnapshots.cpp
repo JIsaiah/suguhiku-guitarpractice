@@ -314,8 +314,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 // PDF のタブ譜: リード・バッキング (PDF の1つ目・2つ目) の右に「1ページ ○ 小節」
                 {
                     Session pdfSession = session;
-                    pdfSession.scorePath = "C:/Tabs/hotel-california.pdf";
-                    pdfSession.pdfBackingPath = "C:/Tabs/hotel-california-backing.pdf";
+                    pdfSession.tab().path = "C:/Tabs/hotel-california.pdf";
+                    pdfSession.tabs[(size_t) pdfSession.addTab()].path = "C:/Tabs/hotel-california-backing.pdf";
                     SessionScreen pdfScreen (engine, store, theme, appSettings, youtube, scoreViewer, pdfSession);
                     snap (pdfScreen, 1280, 800, "practice_pdf" + suffix);
                 }
@@ -496,7 +496,7 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     pluginSession.toneSlots[0].pluginPath = "C:\\Program Files\\Common Files\\VST3\\Archetype Gojira X.vst3";
                     pluginSession.toneSlots[1].tonePresetId = namTonePresetId;
                     pluginSession.toneSlots[1].namModelPath = "C:\\NAM\\Plexi Crunch.nam";
-                    pluginSession.leadPreset = 1;
+                    pluginSession.tab().preset = 1;
                     SessionScreen pluginPractice (engine, store, theme, appSettings, youtube, scoreViewer, pluginSession);
                     snap (pluginPractice, 1280, 1000, "practice_tone3000.png");   // 音色の枠の下 (プリセット) まで見えるよう高く
                 }

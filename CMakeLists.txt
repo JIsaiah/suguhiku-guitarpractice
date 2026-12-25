@@ -176,6 +176,12 @@ juce_add_binary_data(GuitarPracticeData
         "svg icons/sort-desc-sortable-anchor-table-order-desc-asc-svgrepo-com.svg"
         "svg icons/diapason-tuner-svgrepo-com.svg"
         "svg icons/save-01-svgrepo-com.svg"
+        # 練習画面 (作者の画像 2026-12-25): ループ・小節を同じ幅に・タブ譜の開始位置・ミュート
+        "svg icons/loop-svgrepo-com.svg"
+        "svg icons/measure-number.svg"
+        "svg icons/scroll-start-marker.svg"
+        "svg icons/mute-svgrepo-com.svg"
+        "svg icons/sound-svgrepo-com.svg"
         "svg icons/app-logo-1.svg")
 
 target_compile_definitions(GuitarPractice PRIVATE

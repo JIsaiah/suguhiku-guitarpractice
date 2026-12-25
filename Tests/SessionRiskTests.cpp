@@ -36,7 +36,7 @@ public:
             Session s;
             s.sourceType = SourceType::local;
             s.sourcePath = "\\\\nas\\music\\song.mp3";
-            s.scorePath = "C:\\Tabs\\song.gp";
+            s.tab().path = "C:\\Tabs\\song.gp";
             s.namModelPath = "//attacker/x/amp.nam";
             s.toneSlots[1].irPath = "\\\\attacker@SSL@443\\x\\cab.wav";   // WebDAV の形
             s.toneSlots[2].namModelPath = "//attacker/x/amp.nam";         // 同じものは1回だけ
@@ -68,7 +68,7 @@ public:
             s.toneSlots[1].namModelPath = "\\\\attacker\\x\\amp.nam";
             s.sourceType = SourceType::local;
             s.sourcePath = "\\\\nas\\song.mp3";
-            s.scorePath = "C:\\Tabs\\song.gp";
+            s.tab().path = "C:\\Tabs\\song.gp";
 
             SessionRisk::makeSafe (s, standard);
             expect (SessionRisk::collect (s, standard).empty());
@@ -76,7 +76,7 @@ public:
             expectEquals (s.toneSlots[0].pluginPath, juce::String ("C:\\Program Files\\Common Files\\VST3\\TONE3000.vst3"));   // 標準の置き場所は残す
             expect (s.toneSlots[0].pluginState.isEmpty());   // 設定は外す (初めの状態で開く)
             expect (s.sourceType == SourceType::none);
-            expectEquals (s.scorePath, juce::String ("C:\\Tabs\\song.gp"));
+            expectEquals (s.scorePath(), juce::String ("C:\\Tabs\\song.gp"));
             expectEquals (s.title, juce::String ("Song"));
         }
 
@@ -114,7 +114,7 @@ public:
                 many.add (juce::Array<juce::var> { i * 10, 1 });
             auto v = Session().toVar();
             v.getDynamicObject()->setProperty ("tone_changes", many);
-            expect ((int) Session::fromVar (v).toneChanges.size() <= Session::maxListItems);
+            expect ((int) Session::fromVar (v).tabs[0].toneChanges.size() <= Session::maxListItems);
         }
 
         beginTest ("A zip that unpacks to a huge score is not read (zip bomb)");

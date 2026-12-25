@@ -28,6 +28,12 @@ namespace Icons
     inline constexpr const char* sort         = "sort-sortable-anchor-table-order-desc-asc-svgrepo-com.svg";
     inline constexpr const char* sortAscending  = "sort-asc-sortable-anchor-table-order-desc-asc-svgrepo-com.svg";
     inline constexpr const char* sortDescending = "sort-desc-sortable-anchor-table-order-desc-asc-svgrepo-com.svg";
+    // 練習画面 (作者の画像 2026-12-25)
+    inline constexpr const char* loop         = "loop-svgrepo-com.svg";         // ループの「繰り返す」
+    inline constexpr const char* equalBars    = "measure-number.svg";           // 小節を同じ幅に (|↔|)
+    inline constexpr const char* scoreStart   = "scroll-start-marker.svg";      // ここからタブ譜を流す (ピン)
+    inline constexpr const char* muted        = "mute-svgrepo-com.svg";         // ミュート中 (斜線のスピーカー)
+    inline constexpr const char* sound        = "sound-svgrepo-com.svg";        // 音が出ている (スピーカー)
 
     // area の中に、縦横比を保って真ん中に描く。見つからないファイルなら何も描かない
     void draw (juce::Graphics& g, const char* fileName, juce::Rectangle<float> area, juce::Colour colour);

@@ -1003,6 +1003,11 @@
       e.preventDefault();   // スペースでページがスクロールしないように
       send("key", { key: e.code });
     }
+    // Shift+Tab: タブ譜のタブを切り替える (アプリに渡す。ページの中でフォーカスを動かさない)
+    if (e.code === "Tab" && e.shiftKey) {
+      e.preventDefault();
+      send("key", { key: "ShiftTab" });
+    }
   });
 
   // ---- タブ譜の編集 (作者の指示。Guitar Pro 7 以降の .gp だけ) ----

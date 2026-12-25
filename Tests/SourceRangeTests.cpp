@@ -34,46 +34,49 @@ public:
         beginTest ("Tone changes: sorted, replaced at the same place, saved, and found by position");
         {
             Session s;
-            Session::addToneChange (s.toneChanges, { 30000, 2 });
-            Session::addToneChange (s.toneChanges, { 10000, 1 });
-            Session::addToneChange (s.toneChanges, { 30100, 3 });   // 0.2 秒以内: 置き換え
-            expectEquals ((int) s.toneChanges.size(), 2);
-            expectEquals (s.toneChanges[0].ms, 10000);
-            expectEquals (s.toneChanges[1].preset, 3);
+            auto& changes = s.currentToneChanges();
+            Session::addToneChange (changes, { 30000, 2 });
+            Session::addToneChange (changes, { 10000, 1 });
+            Session::addToneChange (changes, { 30100, 3 });   // 0.2 秒以内: 置き換え
+            expectEquals ((int) changes.size(), 2);
+            expectEquals (changes[0].ms, 10000);
+            expectEquals (changes[1].preset, 3);
 
-            expectEquals (Session::toneChangeAt (s.toneChanges, 5000), -1);    // 最初より前
-            expectEquals (Session::toneChangeAt (s.toneChanges, 10000), 0);
-            expectEquals (Session::toneChangeAt (s.toneChanges, 29999), 0);
-            expectEquals (Session::toneChangeAt (s.toneChanges, 60000), 1);
+            expectEquals (Session::toneChangeAt (changes, 5000), -1);    // 最初より前
+            expectEquals (Session::toneChangeAt (changes, 10000), 0);
+            expectEquals (Session::toneChangeAt (changes, 29999), 0);
+            expectEquals (Session::toneChangeAt (changes, 60000), 1);
 
             const auto loaded = Session::fromVar (s.toVar());
-            expectEquals ((int) loaded.toneChanges.size(), 2);
-            expectEquals (loaded.toneChanges[1].ms, 30100);
-            expectEquals (loaded.toneChanges[1].preset, 3);
+            expectEquals ((int) loaded.currentToneChanges().size(), 2);
+            expectEquals (loaded.currentToneChanges()[1].ms, 30100);
+            expectEquals (loaded.currentToneChanges()[1].preset, 3);
         }
 
-        beginTest ("Tone changes are kept separately for lead and backing");
+        beginTest ("Tone changes are kept separately for each tab");
         {
             Session s;
-            Session::addToneChange (s.toneChanges, { 10000, 1 });
-            Session::addToneChange (s.backingToneChanges, { 20000, 2 });
-            Session::addToneChange (s.backingToneChanges, { 40000, 3 });
+            s.addTab();
+            Session::addToneChange (s.tabs[0].toneChanges, { 10000, 1 });
+            Session::addToneChange (s.tabs[1].toneChanges, { 20000, 2 });
+            Session::addToneChange (s.tabs[1].toneChanges, { 40000, 3 });
 
-            expectEquals ((int) s.currentToneChanges().size(), 1);   // リード
-            s.backingActive = true;
-            expectEquals ((int) s.currentToneChanges().size(), 2);   // バッキング
+            expectEquals ((int) s.currentToneChanges().size(), 1);   // タブ 1
+            s.activeTab = 1;
+            expectEquals ((int) s.currentToneChanges().size(), 2);   // タブ 2
 
             const auto loaded = Session::fromVar (s.toVar());
-            expectEquals ((int) loaded.toneChanges.size(), 1);
-            expectEquals ((int) loaded.backingToneChanges.size(), 2);
-            expectEquals (loaded.backingToneChanges[1].preset, 3);
+            expectEquals ((int) loaded.tabs[0].toneChanges.size(), 1);
+            expectEquals ((int) loaded.tabs[1].toneChanges.size(), 2);
+            expectEquals (loaded.tabs[1].toneChanges[1].preset, 3);
 
-            // 前の版のファイル (tone_changes だけ) は、リードに入る
-            auto old = s.toVar();
-            old.getDynamicObject()->removeProperty ("backing_tone_changes");
-            const auto fromOld = Session::fromVar (old);
-            expectEquals ((int) fromOld.toneChanges.size(), 1);
-            expect (fromOld.backingToneChanges.empty());
+            // 前の版のファイル (tone_changes・backing_tone_changes) は、リードがタブ 1、バッキングがタブ 2 に入る
+            const auto old = Session::fromVar (juce::JSON::parse (
+                R"({ "score": { "path": "a.gp", "lead_track": 0, "backing_track": 2 },
+                     "tone_changes": [[10000, 1]], "backing_tone_changes": [[20000, 2], [40000, 3]] })"));
+            expectEquals ((int) old.tabs.size(), 2);
+            expectEquals ((int) old.tabs[0].toneChanges.size(), 1);
+            expectEquals ((int) old.tabs[1].toneChanges.size(), 2);
         }
 
         beginTest ("A setlist entry keeps its own start/end, separate from the session");
@@ -139,15 +142,15 @@ public:
             Session s;
             s.toneSlots[1].tonePresetId = "clean-01";
             s.toneSlots[1].name = "ソロ用";
-            s.leadName = "ギター1";
-            s.backingName = "ギター2";
+            s.tab().name = juce::String::fromUTF8 ("ギター1");
+            s.tabs[(size_t) s.addTab()].name = juce::String::fromUTF8 ("ギター2");
             const auto loaded = Session::fromVar (s.toVar());
             expect (loaded.toneSlots[1].name == s.toneSlots[1].name);
-            expect (loaded.leadName == s.leadName && loaded.backingName == s.backingName);
+            expect (loaded.tabs[0].name == s.tabs[0].name && loaded.tabs[1].name == s.tabs[1].name);
 
             auto v = s.toVar();   // 長すぎる名前 (手で書き換えられたファイル) は 16 字までにする
-            v["score"].getDynamicObject()->setProperty ("lead_name", juce::String::repeatedString ("a", 40));
-            expectEquals (Session::fromVar (v).leadName.length(), Session::maxPartNameLength);
+            v["tabs"][0].getDynamicObject()->setProperty ("name", juce::String::repeatedString ("a", 40));
+            expectEquals (Session::fromVar (v).tabs[0].name.length(), Session::maxPartNameLength);
         }
 
         beginTest ("Adding a session to a setlist copies its start/end");

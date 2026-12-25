@@ -56,52 +56,85 @@ struct Session
     juce::String youtubeUrl;  // youtube のとき
     double lengthSeconds = 0.0;  // 音源の長さ。練習画面で分かったときに記録する (0 = 不明)。セットリストの合計時間に使う
 
-    juce::String scorePath;
-    int scoreTrackIndex = 0;   // 今表示しているトラック (リード・バッキングのどちらか)
     // PDF のタブ譜: 流れる速さ (%)。100% = 画面1つ分の高さを 12 小節 (4/4 とみなす) で流す (前の「1画面 12 小節」と同じ)。
     // 作者の指示: 小節の数より % のほうが想像しやすい。200% で2倍の速さ
     int pdfSpeedPercent = 100;
     static constexpr int minPdfSpeedPercent = 10, maxPdfSpeedPercent = 400;
     static constexpr int pdfBarsPerScreenAt100 = 12;
-    juce::String pdfBackingPath;   // PDF のタブ譜の2枚目 (バッキング)。scorePath の PDF がリード。空 = なし
-    bool isPdfScore() const { return scorePath.endsWithIgnoreCase (".pdf"); }
-    bool hasPdfBacking() const { return isPdfScore() && pdfBackingPath.isNotEmpty(); }
 
     // PDF の繰り返し (作者が右クリックで置く)。位置は「ページの番号 (0 から) + ページの中の割合」。
-    // count は弾く回数 (2 = 2回弾く)。リード (1つ目の PDF) とバッキング (2つ目) で別々に持つ
+    // count は弾く回数 (2 = 2回弾く)。タブごとに持つ
     struct PdfRepeat { double start = 0.0, end = 0.0; int count = 2; };
     static constexpr int maxPdfRepeatCount = 8;
-    std::vector<PdfRepeat> pdfRepeats, pdfBackingRepeats;
-    std::vector<PdfRepeat>& currentPdfRepeats() { return hasPdfBacking() && backingActive ? pdfBackingRepeats : pdfRepeats; }
     // 繰り返しを足す。重なる繰り返しは消し、始めの順に並べる。始めが終わりより後なら何もしない (false)
     static bool addPdfRepeat (std::vector<PdfRepeat>& repeats, PdfRepeat repeat);
-    // 今表示するタブ譜のファイル (PDF でバッキングを表示しているときは2枚目)
-    juce::String currentScorePath() const { return hasPdfBacking() && backingActive ? pdfBackingPath : scorePath; }
-    // 「タブ譜を選択」で選んだファイルを入れる (繰り返しは消す)。PDF を2つ選んだら、名前の順で1つ目をリード・2つ目をバッキングにする
-    // (作者の指示: PDF は2枚まで)。それ以外は1つ目だけを使う。PDF を2つ入れたら true
-    bool setScoreFiles (juce::Array<juce::File> files);
-
-    // リード・バッキング (タブ譜のトラックの番号。-1 = 決めていない・なし)
-    int leadTrack = -1, backingTrack = -1;
-    // リード・バッキングのボタンの名前 (作者の指示: 右クリックで変えられる。16字まで)。空なら「リード」「バッキング」
-    juce::String leadName, backingName;
-    static constexpr int maxPartNameLength = 16;
-    bool backingActive = false;          // バッキングを表示している
-    int leadPreset = 0, backingPreset = 0;   // それぞれが使う音色のプリセット (1〜3。0 = 割り当てなし)
-
-    static constexpr int numToneSlots = 3;
-    std::array<ToneSlot, numToneSlots> toneSlots;   // 音色のプリセット 1・2・3
 
     // 音色の自動切り替え (作者の指示): 再生がこの位置 (音源の時刻) に来たら、このプリセットの音色にする。位置の順に並ぶ
     struct ToneChange { int ms = 0; int preset = 1; };
-    // リード・バッキングで別々に持つ (作者の指示 2026-12-20)。前の版のファイルの切り替えはリードに入る
-    std::vector<ToneChange> toneChanges, backingToneChanges;
-    std::vector<ToneChange>& currentToneChanges() { return backingActive ? backingToneChanges : toneChanges; }
-    const std::vector<ToneChange>& currentToneChanges() const { return backingActive ? backingToneChanges : toneChanges; }
     // 切り替えを足す。同じ位置 (前後 0.2 秒) にあれば置き換える。位置の順に並べる
     static void addToneChange (std::vector<ToneChange>& changes, ToneChange change);
     // position (ms) で効いている切り替え (その位置より前で、いちばん後ろのもの)。無ければ -1
     static int toneChangeAt (const std::vector<ToneChange>& changes, int positionMs);
+
+    // タブ譜 (.gp) のテンポの変化の区間ごとに、手で直した BPM (作者の指示 2026-12-21: 録音とタブ譜のテンポが
+    // 少し違って、タブ譜がずれるのを、区間ごとに BPM のつまみで合わせる)。beat は演奏する順の拍 (その区間が始まる拍)。
+    // タブ譜モードだけ効く。曲の最初の区間は bpm (つまみ) そのもの
+    struct ScoreTempoEdit { double beat = 0.0; double bpm = 120.0; };
+    // 区間の BPM を決める。同じ拍 (±0.001) にあれば置き換える。拍の順に並べる
+    static void setScoreTempoEdit (std::vector<ScoreTempoEdit>& edits, ScoreTempoEdit edit);
+
+    // タブ譜のタブ (作者の指示 2026-12-25): ブラウザのタブのように、最大 5 つ。タブごとに別のタブ譜のファイル
+    // (Guitar Pro のトラック・PDF・MusicXML) を持てる。ファイルを選ぶ前の空のタブもある (「＋ タブ譜を選択」を出すだけ)。
+    // 前の版の「リード・バッキング」は、読み込むときにタブ 1・2 に直す
+    struct ScoreTab
+    {
+        juce::String name;      // 作者が付けた名前 (16字まで)。空なら、トラックの名前・ファイルの名前から作る
+        juce::String path;      // タブ譜のファイル。空 = まだ選んでいない
+        int track = -1;         // Guitar Pro のトラックの番号 (-1 = 決めていない)
+        int preset = 0;         // このタブで使う音色のプリセット (1〜3。0 = 割り当てなし)
+        std::vector<ToneChange> toneChanges;       // 音色の自動切り替え (タブごと)
+        std::vector<PdfRepeat> pdfRepeats;         // PDF の繰り返し
+        std::vector<ScoreTempoEdit> tempoEdits;    // 区間ごとに直した BPM
+        double midiVolume = 1.0;   // タブ譜の音 (MIDI) の音量 (1.0 = 100%)
+        bool midiMuted = true;     // タブ譜の音は、はじめはミュート (作者の指示)
+
+        bool hasFile() const { return path.isNotEmpty(); }
+        bool isPdf() const { return path.endsWithIgnoreCase (".pdf"); }
+        // ファイルを入れ替える (トラック・繰り返し・区間の BPM は、前のファイルのものなので消す)
+        void setFile (const juce::String& newPath);
+    };
+    static constexpr int maxTabs = 5;
+    static constexpr int maxPartNameLength = 16;
+    std::vector<ScoreTab> tabs { ScoreTab() };   // いつも 1 つ以上
+    int activeTab = 0;                           // 今出しているタブ
+
+    ScoreTab& tab() { return tabs[(size_t) juce::jlimit (0, (int) tabs.size() - 1, activeTab)]; }
+    const ScoreTab& tab() const { return tabs[(size_t) juce::jlimit (0, (int) tabs.size() - 1, activeTab)]; }
+    // 今のタブのタブ譜のファイル (空 = まだ選んでいない)
+    juce::String scorePath() const { return tab().path; }
+    bool isPdfScore() const { return tab().isPdf(); }
+    // どれかのタブにタブ譜がある
+    bool hasAnyScore() const;
+    // 一覧の「形式」や、安全の確かめに使う: ファイルのあるタブのパス (タブの順)
+    juce::StringArray scorePaths() const;
+    // タブを足す (今のタブの右ではなく、いちばん右)。足せなければ -1、足せたらその番号
+    int addTab();
+    // タブを消す。最後の 1 つは消さず、空のタブにする。今のタブの番号も合わせる
+    void removeTab (int index);
+    // タブの順を変える (ドラッグ)。今のタブはそのまま同じタブを指す
+    void moveTab (int from, int to);
+    // 名前の無いタブの、仮の名前 (「タブ 1」など)
+    static juce::String defaultTabName (int index);
+
+    // 「タブ譜を選択」で選んだファイルを入れる。1 つ目は今のタブに。PDF をいくつか選んだら、2 つ目からは新しいタブに
+    // (名前の順。タブが 5 つになったら、それより後は使わない)。新しく足したタブの数を返す
+    int setScoreFiles (juce::Array<juce::File> files);
+
+    static constexpr int numToneSlots = 3;
+    std::array<ToneSlot, numToneSlots> toneSlots;   // 音色のプリセット 1・2・3
+
+    std::vector<ToneChange>& currentToneChanges() { return tab().toneChanges; }
+    const std::vector<ToneChange>& currentToneChanges() const { return tab().toneChanges; }
 
     // BPM の変化 (作者の指示 2026-12-20): 再生がこの位置 (音源の時刻) に来たら、メトロノームをこの BPM にする。位置の順に並ぶ。
     // 動画モード (タブ譜の小節に合わせないとき) だけ効く。曲の最初の BPM は、BPM のつまみ
@@ -112,14 +145,6 @@ struct Session
     static void addBpmChange (std::vector<BpmChange>& changes, BpmChange change);
     // position (ms) で効いている BPM (その位置より前で、いちばん後ろの変化。無ければ bpm)
     double bpmAt (int positionMs) const;
-
-    // タブ譜 (.gp) のテンポの変化の区間ごとに、手で直した BPM (作者の指示 2026-12-21: 録音とタブ譜のテンポが
-    // 少し違って、タブ譜がずれるのを、区間ごとに BPM のつまみで合わせる)。beat は演奏する順の拍 (その区間が始まる拍)。
-    // タブ譜モードだけ効く。曲の最初の区間は bpm (つまみ) そのもの
-    struct ScoreTempoEdit { double beat = 0.0; double bpm = 120.0; };
-    std::vector<ScoreTempoEdit> scoreTempoEdits;
-    // 区間の BPM を決める。同じ拍 (±0.001) にあれば置き換える。拍の順に並べる
-    static void setScoreTempoEdit (std::vector<ScoreTempoEdit>& edits, ScoreTempoEdit edit);
 
     double bpm = 120.0;
     TempoOrigin tempoOrigin = TempoOrigin::manual;
@@ -146,10 +171,9 @@ struct Session
     double mixSource = 1.0;
     double mixGuitar = 1.0;
     double mixMetronome = 0.8;
-    double mixLeadTab = 1.0, mixBackingTab = 1.0;   // タブ譜の音 (MIDI) の音量: リード・バッキングのトラック (1.0 = 100%)
-    // ミュート (作者の指示で、開き直しても残るように保存する)。ミュートしても音量の値は変えない
-    // タブ譜の音 (リード・バッキング) は、はじめはミュート (作者の指示)
-    bool muteSource = false, muteGuitar = false, muteLeadTab = true, muteBackingTab = true;
+    // ミュート (作者の指示で、開き直しても残るように保存する)。ミュートしても音量の値は変えない。
+    // タブ譜の音 (MIDI) の音量・ミュートは、タブごと (ScoreTab)
+    bool muteSource = false, muteGuitar = false;
 
     juce::String tonePresetId = "clean-01";   // 簡易な音色の ID か、"nam"、"tone3000"
     juce::String pluginPath;                   // VST3 プラグイン (TONE3000) の .vst3

@@ -1263,6 +1263,38 @@ private:
     MetronomeDots dots;
 };
 
+// 右クリックにも反応するアイコンのボタン (タブ譜の上の「ここから流す」(ピン)・「小節を同じ幅に」(|↔|))
+class RightClickableIconButton final : public IconButton
+{
+public:
+    explicit RightClickableIconButton (const char* iconFile) : IconButton (iconFile) {}
+    std::function<void()> onRightClick;
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+        {
+            if (onRightClick != nullptr)
+                onRightClick();
+            return;
+        }
+        IconButton::mouseDown (e);
+    }
+};
+
+// ミュートのボタン (作者の画像 2026-12-25): 音が出ているときはスピーカー、ミュート中 (オン) は斜線のスピーカー
+class MuteIconButton final : public IconButton
+{
+public:
+    MuteIconButton() : IconButton (Icons::sound) { setIconSize (18.0f); }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        setIcon (getToggleState() ? Icons::muted : Icons::sound);
+        IconButton::paintButton (g, highlighted, down);
+    }
+};
+
 // 右クリックにも反応するボタン (「ここから開始」: 左クリックで決める、右クリックで解除のメニュー)
 class RightClickableButton final : public juce::TextButton
 {

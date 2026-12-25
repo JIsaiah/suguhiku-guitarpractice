@@ -41,7 +41,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
                               SessionOpenContext context, PlaybackSettingsResolver resolver)
     : engine (e), store (s), theme (t), youtube (yt), scoreViewer (sv), settings (appSettings),
       session (std::move (sessionToOpen)), openContext (std::move (context)), settingsResolver (std::move (resolver)),
-      tapButton (t), metronomeButton (t), loopButton (t)
+      tapButton (t), metronomeButton (t)
 {
     // 音源の音量は 100% まで (作者の指示。YouTube はプレイヤーの音量が 100 までなので、全部の音源で揃える)。
     // 前に 100% より大きく保存したセッションは、ここで 100% にする (開いただけで「未保存」にならないよう、控えを取る前に)
@@ -70,18 +70,12 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     statusLabel.setJustificationType (juce::Justification::centredRight);
     // 右上の「?」(画面の説明。準備中だった) は消した (作者の指示 2026-12-21)
 
-    // タブ譜の上の左: リード・バッキング。タブ譜のギターのトラックを切り替える (右クリックでトラックを選び直す)
-    leadButton.setButtonText ("リード"_jp);
-    backingButton.setButtonText ("バッキング"_jp);
-    for (auto* b : { &leadButton, &backingButton })
-    {
-        b->setClickingTogglesState (true);
-        b->setRadioGroupId (2);
-        b->onRightClick = [this, b] { if (session.isPdfScore()) showPdfPartMenu (b == &backingButton); else showPartMenu (b == &backingButton); };
-    }
-    // ラジオボタンは「オフになった」ときにも onClick が来るので、オンになったときだけ切り替える (音色のボタンと同じ)
-    leadButton.onClick = [this] { if (leadButton.getToggleState()) switchPart (false, true); };
-    backingButton.onClick = [this] { if (backingButton.getToggleState()) switchPart (true, true); };
+    // タブ譜の上の左: タブ譜のタブ (作者の指示 2026-12-25。ブラウザのタブのように最大 5 つ。Shift+Tab で順に切り替え)
+    trackTabs.onSelect = [this] (int index) { selectTab (index, true); };
+    trackTabs.onAdd = [this] { addScoreTab(); };
+    trackTabs.onRightClick = [this] (int index) { showTabMenu (index); };
+    trackTabs.onMove = [this] (int from, int to) { moveScoreTab (from, to); };
+    addAndMakeVisible (trackTabs);
 
     // 音色のプリセット 1・2・3
     presetLabel.setText ("プリセット"_jp, juce::dontSendNotification);
@@ -139,9 +133,9 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
         b->setWantsKeyboardFocus (false);
     }
 
-    // 小節を同じ幅で並べる (アプリ全体の好みとして保存する)
-    equalBarsButton.setButtonText ("小節を同じ幅に"_jp);
-    equalBarsButton.setTooltip ("タブ譜の小節を、音符の数に関係なく同じ幅で並べます (右クリックで 1 段の小節の数を選べます)"_jp);
+    // 小節を同じ幅で並べる (アプリ全体の好みとして保存する)。|↔| のアイコン (作者の画像 2026-12-25)。オンでアクセントの色
+    equalBarsButton.setIconSize (20.0f);
+    equalBarsButton.setTooltip ("小節を同じ幅に: タブ譜の小節を、音符の数に関係なく同じ幅で並べます (右クリックで 1 段の小節の数を選べます)"_jp);
     equalBarsButton.setToggleState (settings.getScoreEqualBars(), juce::dontSendNotification);
     equalBarsButton.onClick = [this] { setEqualBars (! settings.getScoreEqualBars(), settings.getScoreBarsPerRow()); };
     // 右クリック: ボタンの下に小さいメニューを出し、1 段に並べる小節の数 (2〜6) を選ぶ (作者の指示)。
@@ -405,47 +399,45 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     };
 
     // 音源だけのミュート。タブ譜のカーソルとメトロノームは動いたまま、音源の音だけを消す
-    sourceMuteButton.setButtonText ("ミュート"_jp);
     sourceMuteButton.setClickingTogglesState (false);
     sourceMuteButton.setTooltip ("音源の音だけを消します (タブ譜とメトロノームはそのまま動きます)"_jp);
     sourceMuteButton.onClick = [this] { toggleSourceMute(); };
 
     // ギターのミュート (作者の指示。メトロノームには付けない)
-    guitarMuteButton.setButtonText ("ミュート"_jp);
     guitarMuteButton.setClickingTogglesState (false);
     guitarMuteButton.setTooltip ("ギターの音を消します"_jp);
     guitarMuteButton.onClick = [this] { toggleGuitarMute(); };
 
-    // タブ譜の音 (MIDI): リード・バッキングのトラック。音はタブ譜のページ (WebView) から出る (YouTube と同じく、アプリのミキサーは通らない)
-    leadTabLabel.setText ("リード"_jp, juce::dontSendNotification);
-    backingTabLabel.setText ("バッキング"_jp, juce::dontSendNotification);
-    leadTabLabel.setTooltip ("タブ譜のリードのトラックの音 (MIDI)"_jp);
-    backingTabLabel.setTooltip ("タブ譜のバッキングのトラックの音 (MIDI)"_jp);
-    setUpSlider (leadTabSlider, 0.0, 1.5, 0.01, session.mixLeadTab);
-    setUpSlider (backingTabSlider, 0.0, 1.5, 0.01, session.mixBackingTab);
-    showAsPercent (leadTabSlider, 100.0);
-    showAsPercent (backingTabSlider, 100.0);
-    leadTabSlider.onValueChange = [this] { session.mixLeadTab = leadTabSlider.getValue(); sendTabTracks(); };
-    backingTabSlider.onValueChange = [this] { session.mixBackingTab = backingTabSlider.getValue(); sendTabTracks(); };
-    for (auto* b : { &leadTabMuteButton, &backingTabMuteButton })
+    // タブ譜の音 (MIDI): 今のファイルの .gp のタブのトラック (最大 5 行。名前はタブの名前)。
+    // 音はタブ譜のページ (WebView) から出る (YouTube と同じく、アプリのミキサーは通らない)
+    for (int i = 0; i < Session::maxTabs; ++i)
     {
-        b->setButtonText ("ミュート"_jp);
-        b->setClickingTogglesState (false);
+        auto& slider = tabMidiSliders[(size_t) i];
+        setUpSlider (slider, 0.0, 1.5, 0.01, 1.0);
+        showAsPercent (slider, 100.0);
+        slider.onValueChange = [this, i]
+        {
+            if (juce::isPositiveAndBelow (i, (int) midiRowTabs.size()))
+            {
+                session.tabs[(size_t) midiRowTabs[(size_t) i]].midiVolume = tabMidiSliders[(size_t) i].getValue();
+                sendTabTracks();
+            }
+        };
+        auto& mute = tabMidiMuteButtons[(size_t) i];
+        mute.setClickingTogglesState (false);
+        mute.onClick = [this, i]
+        {
+            if (juce::isPositiveAndBelow (i, (int) midiRowTabs.size()))
+            {
+                auto& t = session.tabs[(size_t) midiRowTabs[(size_t) i]];
+                t.midiMuted = ! t.midiMuted;
+                tabMidiMuteButtons[(size_t) i].setToggleState (t.midiMuted, juce::dontSendNotification);
+                sendTabTracks();
+            }
+        };
+        slider.setDoubleClickReturnValue (true, 1.0);
+        slider.setTooltip ("ダブルクリックで 100% に戻す"_jp);
     }
-    leadTabMuteButton.setTooltip ("タブ譜のリードの音を消します"_jp);
-    backingTabMuteButton.setTooltip ("タブ譜のバッキングの音を消します"_jp);
-    leadTabMuteButton.onClick = [this]
-    {
-        session.muteLeadTab = ! session.muteLeadTab;
-        leadTabMuteButton.setToggleState (session.muteLeadTab, juce::dontSendNotification);
-        sendTabTracks();
-    };
-    backingTabMuteButton.onClick = [this]
-    {
-        session.muteBackingTab = ! session.muteBackingTab;
-        backingTabMuteButton.setToggleState (session.muteBackingTab, juce::dontSendNotification);
-        sendTabTracks();
-    };
     guitarGainSlider.onValueChange = [this]
     {
         session.mixGuitar = guitarGainSlider.getValue();
@@ -458,7 +450,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     };
 
     // ダブルクリックで 100% に戻す (作者の指示。前は保存されている音量に戻していた)
-    for (auto* slider : { &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &leadTabSlider, &backingTabSlider })
+    for (auto* slider : { &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider })
     {
         slider->setDoubleClickReturnValue (true, 1.0);
         slider->setTooltip ("ダブルクリックで 100% に戻す"_jp);
@@ -467,8 +459,6 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     // 保存されているミュートの状態をボタンに出す (音への反映は applySessionToEngine と sendTabTracks で行う)
     sourceMuteButton.setToggleState (session.muteSource, juce::dontSendNotification);
     guitarMuteButton.setToggleState (session.muteGuitar, juce::dontSendNotification);
-    leadTabMuteButton.setToggleState (session.muteLeadTab, juce::dontSendNotification);
-    backingTabMuteButton.setToggleState (session.muteBackingTab, juce::dontSendNotification);
 
     //==== 右: テンポ (BPM) とずらし ====
     bpmLabel.setText ("BPM", juce::dontSendNotification);
@@ -496,6 +486,8 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     addChildComponent (pdfSpeedLabel);
     addChildComponent (pdfSpeedSlider);
 
+    // ここからタブ譜を流す: ピンのアイコン (作者の画像 2026-12-25)。決めてあるときはアクセントの色 (updateScoreStartButton)
+    scoreStartButton.setIconSize (18.0f);
     scoreStartButton.onClick = [this] { setScoreStartHere(); };
     scoreStartButton.onRightClick = [this]
     {
@@ -541,7 +533,9 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     loopEndButton.setButtonText ("B");
     loopStartButton.setTooltip ("今の位置にいちばん近い小節の頭を、くり返しの始まり (A) にします"_jp);
     loopEndButton.setTooltip ("今弾いている小節を、くり返しの最後 (B) にします。その小節の終わりまで弾いてから A に戻ります"_jp);
-    loopButton.setFixedText (FixedTextId::Loop, "繰り返す"_jp);
+    // 繰り返す: ループのアイコン (作者の画像 2026-12-25)。A・B と同じ枠のあるボタン
+    loopButton.setFrameless (false);
+    loopButton.setIconSize (22.0f);
     tunerButton.setTooltip ("チューナー"_jp);
     tunerButton.setIconScale (0.5f);
 
@@ -674,7 +668,6 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     for (auto* c : std::initializer_list<juce::Component*> {
              &backButton, &saveButton, &settingsButton, &titleLabel, &artistDashLabel, &artistLabel, &statusLabel,
-             &leadButton, &backingButton,
              &positionLabel, &scoreChooseButton, &swapButton, &scoreView, &timeline,
              &splitter, &sidePanelButton,
              &sourceHeading, &toneHeading, &mixerHeading, &offsetHeading,
@@ -683,7 +676,6 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
              &toneSummaryLabel, &toneDetailButton, &presetLabel, &presetButtons[0], &presetButtons[1], &presetButtons[2],
              &sourceGainLabel, &guitarGainLabel, &metronomeGainLabel,
              &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &sourceMuteButton, &guitarMuteButton,
-             &leadTabLabel, &backingTabLabel, &leadTabSlider, &backingTabSlider, &leadTabMuteButton, &backingTabMuteButton,
              &bpmLabel, &bpmSlider, &tapButton, &scoreOffsetLabel, &scoreOffsetControl, &offsetLabel, &offsetControl,
              &scoreStartButton,
              &sideScroll, &tunerButton,
@@ -708,9 +700,19 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
              &toneSummaryLabel, &toneDetailButton, &presetLabel, &presetButtons[0], &presetButtons[1], &presetButtons[2],
              &mixerHeading, &sourceGainLabel, &guitarGainLabel, &metronomeGainLabel,
              &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &sourceMuteButton, &guitarMuteButton,
-             &leadTabLabel, &backingTabLabel, &leadTabSlider, &backingTabSlider, &leadTabMuteButton, &backingTabMuteButton,
              &offsetHeading, &bpmLabel, &bpmSlider, &tapButton, &scoreOffsetLabel, &scoreOffsetControl, &offsetLabel, &offsetControl })
         sideContent.addAndMakeVisible (c);
+
+    for (int i = 0; i < Session::maxTabs; ++i)
+        for (auto* c : std::initializer_list<juce::Component*> { &tabMidiLabels[(size_t) i], &tabMidiSliders[(size_t) i],
+                                                                 &tabMidiMuteButtons[(size_t) i] })
+        {
+            c->setMouseClickGrabsKeyboardFocus (false);
+            c->setWantsKeyboardFocus (false);
+            sideContent.addChildComponent (c);
+        }
+    trackTabs.setMouseClickGrabsKeyboardFocus (false);
+    trackTabs.setWantsKeyboardFocus (false);
 
     sideContent.addChildComponent (pluginCard);
     addChildComponent (pluginCard.getMainView());   // プラグインの画面を左の大きな枠に出すときの部品 (作者の指示)
@@ -763,7 +765,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     applySessionToEngine();
     loadDriveTone();   // 「歪み」の音色 (同梱)。一度読み込めば、ほかの曲を開いても読み込み直さない
-    updatePartButtons();
+    updateTrackTabs();
     updatePresetButtons();
     updateSourceUi();
     loadSource();
@@ -1178,21 +1180,22 @@ void SessionScreen::loadScore()
         juce::ignoreUnused (tempo);
         updateLoop();          // タブ譜の拍子が分かったので、A・B の小節の番号を出し直す
         updateSkipButtons();   // 小節が分かったので、戻る・進むを小節単位にする
-        setUpParts();          // トラックが分かったので、リード・バッキングを決める
+        setUpTabTrack();       // トラックが分かったので、今のタブのトラックを決める
     };
     scoreViewer.onError = [this] (const juce::String& message) { setStatus ("タブ譜: "_jp + message); };
 
     scoreViewer.setColours (theme.getPalette());
     applyVideoBackground();
     scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
-    scoreViewer.load (currentScoreFile(), session.scoreTrackIndex);
+    loadedScorePath = session.scorePath();
+    scoreViewer.load (currentScoreFile(), juce::jmax (0, session.tab().track));
     updateScoreUi();
 }
 
 void SessionScreen::chooseScoreFile()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("タブ譜ファイルを選ぶ"_jp, juce::File(), scoreFilePatterns);
-    // PDF は2つまで選べる (作者の指示: 1つ目がリード、2つ目がバッキング)
+    // PDF はいくつか選べる (名前の順で、1 つ目を今のタブ、2 つ目からを新しいタブに)
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::canSelectMultipleItems,
                               [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
@@ -1203,22 +1206,35 @@ void SessionScreen::chooseScoreFile()
     });
 }
 
-// 選んだタブ譜のファイルに入れ替える (Guitar Pro・MusicXML は1つ、PDF は2つまで)
+// 選んだタブ譜のファイルを、今のタブに入れる (Guitar Pro・MusicXML は1つ。PDF をいくつか選んだら、2 つ目からは新しいタブ)
 void SessionScreen::useScoreFiles (const juce::Array<juce::File>& files)
 {
     auto safe = juce::Component::SafePointer (this);
     {
-        const auto twoPdfs = safe->session.setScoreFiles (files);
-        safe->pdfPendingRepeatStart = -1.0;
-        safe->session.scoreTrackIndex = 0;
-        safe->resetParts();   // 別のタブ譜なので、リード・バッキングは決め直す
+        // ほかのタブにタブ譜があれば、同じ曲の別のパートとみなす: ループ・BPM はそのまま (作者の指示 2026-12-25)。
+        // 初めてのタブ譜なら、前のループ (A・B) は使えないので 0 に戻し、BPM はタブ譜のテンポにする (設計書 #11)
+        bool otherTabsHaveScore = false;
+        for (int i = 0; i < (int) safe->session.tabs.size(); ++i)
+            otherTabsHaveScore = otherTabsHaveScore || (i != safe->session.activeTab && safe->session.tabs[(size_t) i].hasFile());
 
-        // 別の曲のタブ譜なので、前のループ (A・B) は使えない。0 に戻す
-        safe->session.loopStartMs = safe->session.loopEndMs = 0;
-        safe->session.loopEnabled = false;
-        safe->updateLoop();
+        const auto added = safe->session.setScoreFiles (files);
+        safe->pdfPendingRepeatStart = -1.0;
+
+        if (! otherTabsHaveScore)
+        {
+            safe->session.loopStartMs = safe->session.loopEndMs = 0;
+            safe->session.loopEnabled = false;
+            safe->updateLoop();
+        }
 
         safe->loadScore();
+        safe->resized();   // タブの数・見出しが変わる
+
+        if (added > 0)
+            safe->setStatus ("PDF を "_jp + juce::String (added + 1) + " つ入れました (タブ "_jp + juce::String (added + 1) + " つ)"_jp);
+
+        if (otherTabsHaveScore)
+            return;   // テンポ・曲の詳細は、最初のタブ譜のまま
 
         // 新しく選んだタブ譜のテンポを、BPM にする (設計書 #11: BPM はタブ譜を優先)
         safe->scoreViewer.onLoaded = [safe] (double tempo)
@@ -1228,7 +1244,7 @@ void SessionScreen::useScoreFiles (const juce::Array<juce::File>& files)
 
             safe->updateLoop();
             safe->updateSkipButtons();
-            safe->setUpParts();
+            safe->setUpTabTrack();
 
             // 曲の詳細も、タブ譜に書かれていれば入れる (一覧に出る)。
             // チューニングはタブ譜ごとに違うので上書きし、アーティストは空のときだけ入れる
@@ -1244,10 +1260,6 @@ void SessionScreen::useScoreFiles (const juce::Array<juce::File>& files)
             safe->session.tempoOrigin = TempoOrigin::score;
             safe->setStatus ("タブ譜のテンポ (BPM "_jp + juce::String (juce::roundToInt (tempo)) + ") にしました"_jp);
         };
-
-        if (twoPdfs)
-            safe->setStatus ("PDF を2つ入れました (リード: "_jp + juce::File (safe->session.scorePath).getFileName()
-                             + "、バッキング: "_jp + juce::File (safe->session.pdfBackingPath).getFileName() + ")");
     }
 }
 
@@ -1306,7 +1318,7 @@ void SessionScreen::insertIntoScore (const GpScoreEdit::NoteEdit& place, bool ba
         setStatus ("拍を挿入しました。数字キーでフレットを変えられます。保存すると .gp に書き込みます。Ctrl+Z で戻せます"_jp);
     }
 
-    scoreViewer.reloadWithEdits (scoreEdits, session.scoreTrackIndex, select);
+    scoreViewer.reloadWithEdits (scoreEdits, juce::jmax (0, session.tab().track), select);
 }
 
 void SessionScreen::undoInsert()
@@ -1331,7 +1343,7 @@ void SessionScreen::undoInsert()
     scoreEdits.erase (std::prev (last.base()), scoreEdits.end());
 
     setStatus (select.kind == GpScoreEdit::Kind::insertBar ? "小節の挿入を元に戻しました"_jp : "拍の挿入を元に戻しました"_jp);
-    scoreViewer.reloadWithEdits (scoreEdits, session.scoreTrackIndex, select);
+    scoreViewer.reloadWithEdits (scoreEdits, juce::jmax (0, session.tab().track), select);
 }
 
 // PDF の繰り返し (作者の指示: 繰り返し記号を手で置き、決めた回数だけ戻って流す)。
@@ -1339,7 +1351,7 @@ void SessionScreen::undoInsert()
 void SessionScreen::sendPdfRepeats()
 {
     juce::Array<juce::var> list;
-    for (const auto& r : session.currentPdfRepeats())
+    for (const auto& r : session.tab().pdfRepeats)
     {
         auto* object = new juce::DynamicObject();
         object->setProperty ("start", r.start);
@@ -1355,7 +1367,7 @@ void SessionScreen::showPdfRepeatMenu (double position, int repeat)
     if (! session.isPdfScore())
         return;
 
-    auto& repeats = session.currentPdfRepeats();
+    auto& repeats = session.tab().pdfRepeats;
     const auto onRepeat = juce::isPositiveAndBelow (repeat, (int) repeats.size());
     enum { startId = 1, cancelStartId = 2, removeId = 3, removeAllId = 4, endBase = 100, countBase = 200 };
 
@@ -1386,13 +1398,13 @@ void SessionScreen::showPdfRepeatMenu (double position, int repeat)
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                         [safe = juce::Component::SafePointer (this), position, repeat,
-                         file = session.currentScorePath()] (int result)
+                         file = session.scorePath()] (int result)
     {
         // メニューを出している間に、表示する PDF が変わっていたら何もしない
-        if (safe == nullptr || result == 0 || safe->session.currentScorePath() != file)
+        if (safe == nullptr || result == 0 || safe->session.scorePath() != file)
             return;
 
-        auto& list = safe->session.currentPdfRepeats();
+        auto& list = safe->session.tab().pdfRepeats;
         if (result == startId)
         {
             safe->pdfPendingRepeatStart = position;
@@ -1428,82 +1440,6 @@ void SessionScreen::showPdfRepeatMenu (double position, int repeat)
     });
 }
 
-// PDF のリード (1つ目)・バッキング (2つ目) の PDF を選ぶ。表示もそのパートに切り替える。
-// PDF だけに限らない (作者の指示): Guitar Pro などを選んだら、タブ譜をそのファイルに入れ替える
-void SessionScreen::choosePdfPart (bool backing)
-{
-    fileChooser = std::make_unique<juce::FileChooser> (backing ? "バッキングのタブ譜を選ぶ"_jp : "リードのタブ譜を選ぶ"_jp,
-                                                       juce::File (session.scorePath).getParentDirectory(), scoreFilePatterns);
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [safe = juce::Component::SafePointer (this), backing] (const juce::FileChooser& chooser)
-    {
-        const auto file = chooser.getResult();
-        if (safe == nullptr || file == juce::File() || ! safe->session.isPdfScore())
-            return;
-
-        if (! file.hasFileExtension ("pdf"))
-        {
-            safe->useScoreFiles ({ file });
-            safe->setStatus ("タブ譜を "_jp + file.getFileName() + " に入れ替えました"_jp);
-            return;
-        }
-
-        // 選んだ PDF を読み込んで表示し、そのパートに切り替える (プリセットの音色・知らせは switchPart)
-        (backing ? safe->session.pdfBackingPath : safe->session.scorePath) = file.getFullPathName();
-        (backing ? safe->session.pdfBackingRepeats : safe->session.pdfRepeats).clear();   // 別の PDF なので
-        safe->pdfPendingRepeatStart = -1.0;
-        safe->session.backingActive = backing;
-        safe->scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
-        safe->scoreViewer.load (safe->currentScoreFile(), 0);
-        safe->updateScoreUi();
-        safe->switchPart (backing, true);
-    });
-}
-
-// リード・バッキングのボタンの右クリック (作者の指示: 名前を変える・トラックを選ぶ)
-void SessionScreen::showPartMenu (bool backing)
-{
-    juce::PopupMenu menu;
-    menu.addItem (1, "名前を変更"_jp);
-    menu.addItem (2, "トラックを選ぶ"_jp);
-    menu.addItem (3, "タブ譜を選び直す… (Guitar Pro・PDF)"_jp);   // PDF にも入れ替えられる (作者の指示)
-    menu.addSeparator();
-    menu.addItem (4, "タブ譜を外す"_jp);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (backing ? &backingButton : &leadButton),
-                        [safe = juce::Component::SafePointer (this), backing] (int result)
-    {
-        if (safe == nullptr)
-            return;
-        if (result == 1)
-            safe->renamePart (backing);
-        if (result == 2)
-            safe->chooseParts (false);
-        if (result == 3)
-            safe->chooseScoreFile();
-        if (result == 4)
-            safe->removeScore();
-    });
-}
-
-juce::String SessionScreen::partName (bool backing) const
-{
-    const auto& custom = backing ? session.backingName : session.leadName;
-    return custom.isNotEmpty() ? custom : (backing ? "バッキング"_jp : "リード"_jp);
-}
-
-void SessionScreen::renamePart (bool backing)
-{
-    askName ((backing ? "バッキング"_jp : "リード"_jp) + "のボタンの名前"_jp,
-             backing ? session.backingName : session.leadName, Session::maxPartNameLength,
-             [safe = juce::Component::SafePointer (this), backing] (const juce::String& name)
-    {
-        if (safe == nullptr)
-            return;
-        (backing ? safe->session.backingName : safe->session.leadName) = name;
-        safe->updatePartButtons();
-    });
-}
-
 // 名前を入れてもらう (アプリの中の入力画面。maxLength 字まで。空にすると、元の名前に戻る)
 void SessionScreen::askName (const juce::String& title, const juce::String& initial, int maxLength,
                              std::function<void (const juce::String&)> onOk)
@@ -1522,99 +1458,44 @@ void SessionScreen::askName (const juce::String& title, const juce::String& init
     }), true);
 }
 
-void SessionScreen::showPdfPartMenu (bool backing)
-{
-    juce::PopupMenu menu;
-    menu.addItem (10, "名前を変更"_jp);   // 作者の指示: リード・バッキングの名前を変えられる
-    menu.addSeparator();
-    if (backing)
-    {
-        menu.addItem (1, session.hasPdfBacking() ? "バッキングのタブ譜を選び直す… (PDF・Guitar Pro)"_jp
-                                                 : "バッキングのタブ譜を選ぶ… (PDF・Guitar Pro)"_jp);
-        menu.addItem (2, "バッキングの PDF を外す"_jp, session.hasPdfBacking());
-    }
-    else
-    {
-        menu.addItem (1, "リードのタブ譜を選び直す… (PDF・Guitar Pro)"_jp);
-    }
-    menu.addSeparator();
-    menu.addItem (3, "タブ譜を外す"_jp);   // PDF をすべて外す (リード・バッキングとも)
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
-                        [safe = juce::Component::SafePointer (this), backing] (int result)
-    {
-        if (safe == nullptr)
-            return;
-
-        if (result == 10)
-            safe->renamePart (backing);
-
-        if (result == 1)
-            safe->choosePdfPart (backing);
-
-        if (result == 3)
-            safe->removeScore();
-
-        if (result == 2)
-        {
-            safe->session.pdfBackingPath = {};
-            safe->session.pdfBackingRepeats.clear();
-            safe->pdfPendingRepeatStart = -1.0;
-            safe->session.backingActive = false;
-            safe->scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
-            safe->scoreViewer.load (safe->currentScoreFile(), 0);
-            safe->updateScoreUi();
-            safe->switchPart (false, true);
-        }
-    });
-}
-
+// 今のタブのタブ譜を外す (タブは残し、「＋ タブ譜を選択」にする)
 void SessionScreen::removeScore()
 {
-    session.scorePath = {};
-    session.pdfBackingPath = {};
-    session.pdfRepeats.clear();
-    session.pdfBackingRepeats.clear();
+    session.tab().setFile ({});
     pdfPendingRepeatStart = -1.0;
-    session.scoreTrackIndex = 0;
-    resetParts();
-    scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
-    scoreViewer.load ({}, 0);
-    updateScoreUi();
+    loadScore();
     updateLoop();   // 4/4 の小節に戻るので、小節の番号を出し直す
     updateSkipButtons();
+    updateTrackTabs();
 }
 
 void SessionScreen::updateScoreUi()
 {
-    const juce::File file (session.scorePath);
+    const juce::File file (session.scorePath());
     updatePdfUi();
 
-    if (session.scorePath.isNotEmpty() && ! file.existsAsFile())
-        setStatus ("タブ譜のファイルが見つかりません: "_jp + session.scorePath);
-    else if (session.hasPdfBacking() && ! juce::File (session.pdfBackingPath).existsAsFile())
-        setStatus ("バッキングの PDF が見つかりません: "_jp + session.pdfBackingPath);
+    if (session.scorePath().isNotEmpty() && ! file.existsAsFile())
+        setStatus ("タブ譜のファイルが見つかりません: "_jp + session.scorePath());
 
     updateSwapUi();
     updateEmptyPrompt();
     placeWebViews();
 }
 
-// PDF のタブ譜のとき: 「小節を同じ幅に」は使えない (小節の情報が無い)。リード・バッキングは PDF の1つ目・2つ目を切り替える。
-// リード・バッキングの右に「速さ ○ %」(流れる速さ) を出す。小節の操作 (ループ・戻る・進む) は、小節が無いので自動で秒単位になる
+// PDF のタブ譜のとき: 「小節を同じ幅に」は使えない (小節の情報が無い)。
+// タブの右に「速さ ○ %」(流れる速さ) を出す。小節の操作 (ループ・戻る・進む) は、小節が無いので自動で秒単位になる
 void SessionScreen::updatePdfUi()
 {
     const auto pdf = session.isPdfScore();
-    const auto hasScore = session.scorePath.isNotEmpty();
-    const auto layoutChanged = pdf != pdfSpeedSlider.isVisible() || hasScore != leadButton.isVisible();
+    const auto hasScore = session.scorePath().isNotEmpty();
+    const auto layoutChanged = pdf != pdfSpeedSlider.isVisible() || hasScore != scoreStartButton.isVisible();
     pdfSpeedLabel.setVisible (pdf);
     pdfSpeedSlider.setVisible (pdf);
     // PDF のときは「小節を同じ幅に」を隠す (使えないうえに、「速さ」の欄のぶん幅が足りず、「ここから流す」が見えなくなるため)
     equalBarsButton.setVisible (hasScore && ! pdf);
     // タブ譜が無いときは、タブ譜のためのボタンを出さない (作者の指示: 今のセッションと関係ないボタンは隠す)。
     // タブ譜を読み込んだら出す
-    for (auto* b : std::initializer_list<juce::Component*> { &leadButton, &backingButton, &scoreStartButton })
-        b->setVisible (hasScore);
+    scoreStartButton.setVisible (hasScore);
 
     if (pdf)
     {
@@ -1622,18 +1503,18 @@ void SessionScreen::updatePdfUi()
         sendPdfRepeats();
     }
 
-    updatePartButtons();
+    updateTrackTabs();
     if (layoutChanged)
         resized();   // 見出しの並びが変わる
 }
 
 void SessionScreen::updateEmptyPrompt()
 {
-    const auto empty = ! hasSource() && session.scorePath.isEmpty();
+    const auto empty = ! hasSource() && session.scorePath().isEmpty();
     scoreView.setEmptySession (empty);
 
     // 音源はあるがタブ譜が無く、左の大きな枠がタブ譜のとき: 真ん中に「＋ タブ譜を選択」だけ (作者の指示 2026-12-16)
-    const auto noScore = hasSource() && session.scorePath.isEmpty() && ! isSwapped();
+    const auto noScore = hasSource() && session.scorePath().isEmpty() && ! isSwapped();
     scoreView.setNoScore (noScore);
 
     for (auto* b : { &emptyFileButton, &emptyUrlButton })
@@ -1710,7 +1591,7 @@ void SessionScreen::pauseTransport()
 // タブ譜だけで再生する (音源が無いとき)
 bool SessionScreen::isScoreOnly() const
 {
-    if (hasSource() || session.scorePath.isEmpty())
+    if (hasSource() || session.scorePath().isEmpty())
         return false;
 
     // PDF: 小節の情報は無いが、BPM に合わせて流せるので、タブ譜の時計で再生する (作者の指示)。
@@ -1724,7 +1605,7 @@ bool SessionScreen::isScoreOnly() const
 
 bool SessionScreen::currentScoreFileExists() const
 {
-    const auto path = session.currentScorePath();
+    const auto path = session.scorePath();
     const auto nowMs = juce::Time::getMillisecondCounterHiRes();
     if (path != scoreExistsPath || nowMs - scoreExistsCheckedMs >= 1000.0)
     {
@@ -1816,7 +1697,7 @@ void SessionScreen::updateEngineTempoMap()
 
 bool SessionScreen::usesBpmChanges() const
 {
-    return ! session.bpmChanges.empty() || (isBarMode() && ! session.scoreTempoEdits.empty());
+    return ! session.bpmChanges.empty() || (isBarMode() && ! session.tab().tempoEdits.empty());
 }
 
 // BPM の変化 (音源の時刻) を、メトロノームの拍の位置に直す。
@@ -1831,7 +1712,7 @@ void SessionScreen::rebuildBpmTempoMap()
     for (const auto& c : session.bpmChanges)
         key << "/" << c.ms << ":" << c.bpm;
     if (bar)
-        for (const auto& e : session.scoreTempoEdits)
+        for (const auto& e : session.tab().tempoEdits)
             key << "/s" << e.beat << ":" << e.bpm;
     if (key == bpmTempoMapKey)
         return;
@@ -1854,7 +1735,7 @@ void SessionScreen::rebuildBpmTempoMap()
     {
         const auto scale = session.bpm / score.firstBpm();
         for (size_t i = 1; i < score.changes.size(); ++i)
-            for (const auto& e : session.scoreTempoEdits)
+            for (const auto& e : session.tab().tempoEdits)
                 if (std::abs (e.beat - score.changes[i].beat) < 1.0e-3)
                     score.changes[i].bpm = e.bpm / scale;
     }
@@ -1931,7 +1812,7 @@ void SessionScreen::setSectionBpm (double bpm)
             updateBpmMarks();
             break;
         case TempoSection::Kind::score:
-            Session::setScoreTempoEdit (session.scoreTempoEdits, { section.beat, bpm });
+            Session::setScoreTempoEdit (session.tab().tempoEdits, { section.beat, bpm });
             break;
     }
     updateEngineTempoMap();   // メトロノーム・タブ譜のカーソルに、すぐ反映する
@@ -2129,8 +2010,8 @@ Session SessionScreen::sessionForDisk() const
         s.noiseGateDb = manual.noiseGateDb;
         s.pluginPath = manual.pluginPath;
         s.pluginState = manual.pluginState;
-        s.leadPreset = manual.leadPreset;
-        s.backingPreset = manual.backingPreset;
+        for (size_t i = 0; i < s.tabs.size() && i < manual.tabs.size(); ++i)
+            s.tabs[i].preset = manual.tabs[i].preset;
     }
     return s;
 }
@@ -2282,6 +2163,8 @@ bool SessionScreen::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::homeKey)   { perform (Command::goToStart); return true; }
     if (key == juce::KeyPress::rightKey)  { perform (Command::fastForward); return true; }
     if (key == juce::KeyPress ('s', juce::ModifierKeys::ctrlModifier, 0)) { perform (Command::save); return true; }
+    // Shift+Tab: タブ譜のタブを順に切り替える (作者の指示 2026-12-25。最後の次は最初)
+    if (key == juce::KeyPress (juce::KeyPress::tabKey, juce::ModifierKeys::shiftModifier, 0)) { stepTab (1); return true; }
     // タブ譜の編集の、元に戻す・やり直す (.gp のとき。ページがキーを持っているときは、ページが自分で受け取る)
     if (key == juce::KeyPress ('z', juce::ModifierKeys::ctrlModifier, 0)) { scoreViewer.undoEdit(); return true; }
     if (key == juce::KeyPress ('y', juce::ModifierKeys::ctrlModifier, 0)
@@ -2369,7 +2252,7 @@ void SessionScreen::updateCountdownDisplay()
     // ファイルがあるかはディスクに聞くので、出すものがあるときだけ調べる (ふだんは 1秒に30回呼ばれるため)
     const auto target = number == 0 && caption.isEmpty() ? CountdownTarget::none
                       : isSwapped()  ? (isYouTube() ? CountdownTarget::video : CountdownTarget::native)
-                      : session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile() ? CountdownTarget::score
+                      : session.scorePath().isNotEmpty() && currentScoreFile().existsAsFile() ? CountdownTarget::score
                                                                                             : CountdownTarget::native;
 
     // WebView への命令は、表示が変わったときだけ送る
@@ -2657,7 +2540,7 @@ void SessionScreen::setLoopPoint (bool isStart)
 
 bool SessionScreen::usesScoreBars() const
 {
-    return session.scorePath.isNotEmpty() && ! scoreViewer.getBarStartBeats().empty();
+    return session.scorePath().isNotEmpty() && ! scoreViewer.getBarStartBeats().empty();
 }
 
 // メトロノームのビジュアライザー
@@ -3046,9 +2929,9 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
     if (session.sourceEndMs > 0)
         menu.addItem (sourceEndClearId, "終了位置 ("_jp + formatTime (session.sourceEndMs / 1000.0) + ") を解除"_jp);
 
-    // 音色の自動切り替えは、リード・バッキングで別々 (作者の指示 2026-12-20)。タブ譜があれば、今のパートの名前を出す
-    menu.addSectionHeader (session.scorePath.isNotEmpty() ? "音色の自動切り替え ("_jp + partName (session.backingActive) + ")"
-                                                          : "音色の自動切り替え"_jp);
+    // 音色の自動切り替えは、タブごとに別々 (作者の指示 2026-12-20)。タブがいくつかあれば、今のタブの名前を出す
+    menu.addSectionHeader (session.tabs.size() > 1 ? "音色の自動切り替え ("_jp + tabName (session.activeTab) + ")"
+                                                   : "音色の自動切り替え"_jp);
     menu.addSubMenu ("現在位置 ("_jp + formatTime (position) + ") から音色を変える"_jp, presets, sourceReady && anyPreset);
     if (! anyPreset)
         menu.addItem (0, "先に音色のプリセット 1・2・3 を作ってください"_jp, false);
@@ -3066,11 +2949,11 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
         menu.addItem (bpmRemoveId, "この BPM の変化 ("_jp + formatTime (session.bpmChanges[(size_t) nearBpm].ms / 1000.0) + " → "
                                        + juce::String (juce::roundToInt (session.bpmChanges[(size_t) nearBpm].bpm)) + ") を消す"_jp);
     menu.addItem (bpmRemoveAllId, "BPM の変化をすべて消す"_jp, ! session.bpmChanges.empty());
-    if (! session.scoreTempoEdits.empty())
+    if (! session.tab().tempoEdits.empty())
         menu.addItem (bpmResetScoreId, "タブ譜のテンポの区間で変えた BPM を元に戻す"_jp);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
-                        [safe = juce::Component::SafePointer (this), position, near, nearBpm, backing = session.backingActive] (int result)
+                        [safe = juce::Component::SafePointer (this), position, near, nearBpm, tabIndex = session.activeTab] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
@@ -3084,7 +2967,7 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
                 safe->updateBpmMarks();
                 return;
             case bpmRemoveAllId:     safe->session.bpmChanges.clear(); safe->updateBpmMarks(); return;
-            case bpmResetScoreId:    safe->session.scoreTempoEdits.clear(); return;
+            case bpmResetScoreId:    safe->session.tab().tempoEdits.clear(); safe->updateEngineTempoMap(); return;
             case metronomeStartId:   safe->setMetronomeStartHere (position); return;
             case metronomeClearId:   safe->clearMetronomeStart(); return;
             case sourceStartId:      safe->setSourceRangeHere (true, position); return;
@@ -3094,8 +2977,10 @@ void SessionScreen::showToneChangeMenu (double clickedSeconds)
             default: break;
         }
 
-        // メニューを出したときのパートの切り替え (出している間にパートを変えても、そちらに足さない)
-        auto& changes = backing ? safe->session.backingToneChanges : safe->session.toneChanges;
+        // メニューを出したときのタブの切り替え (出している間にタブを変えても、そちらに足さない)
+        if (! juce::isPositiveAndBelow (tabIndex, (int) safe->session.tabs.size()))
+            return;
+        auto& changes = safe->session.tabs[(size_t) tabIndex].toneChanges;
         if (result > presetBase)
         {
             const auto preset = result - presetBase;
@@ -3155,7 +3040,7 @@ void SessionScreen::applyToneChanges (double position, bool playing)
             }
     }
 
-    // 自動の切り替えは、セッションの変更として扱わない (保存しますか？と聞かれないように。switchPart と同じ)
+    // 自動の切り替えは、セッションの変更として扱わない (保存しますか？と聞かれないように。selectTab と同じ)
     const auto wasDirty = isDirty();
     applyPreset (preset);
     currentPartPreset() = preset;
@@ -3245,13 +3130,15 @@ void SessionScreen::updateScoreStartButton()
     const bool pdf = session.isPdfScore();
     const bool hasScore = pdf || ! scoreViewer.getBarStartBeats().empty();
     scoreStartButton.setEnabled (hasSource() && sourceReady && hasScore);
+    // ピンのアイコン (作者の画像 2026-12-25)。決めてあるときはアクセントの色にし、時刻は説明 (ツールチップ) に出す。
     // 音源の開始位置に合わせているときも、その時刻を出す (タブ譜がどこから流れるか分かるように)
     const auto startMs = getScoreStartMs();
-    scoreStartButton.setButtonText (startMs > 0 ? formatTime (startMs / 1000.0) + " から"_jp
-                                                : (pdf ? "スクロール開始位置"_jp : "ここから流す"_jp));
-    scoreStartButton.setTooltip (! hasSource() ? "音源があるときに使えます"_jp
-        : pdf ? "再生バーで、PDF のスクロールを始める位置を選んでから押すと、そこから PDF が流れます。右クリックで解除・移動"_jp
-              : "再生バーで、タブ譜の1小節目が始まる位置を選んでから押すと、そこからタブ譜が流れます。右クリックで解除・移動"_jp);
+    scoreStartButton.setToggleState (startMs > 0, juce::dontSendNotification);
+    const auto name = pdf ? "スクロール開始位置"_jp : "ここからタブ譜を流す"_jp;
+    const auto now = startMs > 0 ? " (今: "_jp + formatTime (startMs / 1000.0) + " から)"_jp : juce::String();
+    scoreStartButton.setTooltip (! hasSource() ? name + ": 音源があるときに使えます"_jp
+        : pdf ? name + now + ": 再生バーで、PDF のスクロールを始める位置を選んでから押すと、そこから PDF が流れます。右クリックで解除・移動"_jp
+              : name + now + ": 再生バーで、タブ譜の1小節目が始まる位置を選んでから押すと、そこからタブ譜が流れます。右クリックで解除・移動"_jp);
 }
 
 void SessionScreen::setScoreOffset (int ms)
@@ -3281,6 +3168,7 @@ void SessionScreen::handlePageKey (const juce::String& key)
     else if (key == "ArrowRight") perform (Command::fastForward);
     else if (key == "Enter")      perform (Command::tapTempo);
     else if (key == "Escape")     handleEscape();
+    else if (key == "ShiftTab")   stepTab (1);
 
     // タブ譜の編集中は、キーをページに残す (数字キーで続けて編集できるように)
     if (! scoreViewer.isEditing())
@@ -3313,7 +3201,7 @@ void SessionScreen::updateSwapUi()
     updateLoop();   // ループの A・B の表示 (小節 ⇔ 時刻) を合わせる
 
     if (isSwapped())
-        videoView.setText (session.scorePath.isEmpty() ? "タブ譜がありません"_jp : juce::String());
+        videoView.setText (session.scorePath().isEmpty() ? "タブ譜がありません"_jp : juce::String());
 }
 
 //==============================================================================
@@ -3357,86 +3245,88 @@ void SessionScreen::applyGuitarGain()
 }
 
 //==============================================================================
-// リード・バッキング (作者の指示)
-//   タブ譜のギターのトラックから、リードとバッキングを決める (ScoreParts::assign)。最大 2トラック。
-//   ギターが 3つ以上なら、選ぶ画面を出す。切り替えは表示するトラックを変えるだけ (再生・音色の設定は共通)。
-//   それぞれのパートに音色のプリセット (1・2・3) を割り当てると、切り替えたときにその音色になる
-int SessionScreen::activePartTrack() const
+// タブ譜のタブ (作者の指示 2026-12-25。前のリード・バッキング)
+//   ブラウザのタブのように最大 5 つ。タブごとに別のタブ譜のファイル (Guitar Pro のトラック・PDF・MusicXML) を持てる。
+//   タブごとに、名前・音色のプリセット・音色の自動切り替え・PDF の繰り返し・区間の BPM・タブ譜の音 (MIDI) の音量を持つ。
+//   ループ (A・B) と BPM のつまみは、セッションで 1 つ (タブを切り替えても同じ)
+juce::String SessionScreen::tabName (int index) const
 {
-    // リードだけ・バッキングだけのこともある (1トラックのタブ譜をバッキングにしたとき)
-    if (session.backingTrack >= 0 && (session.backingActive || session.leadTrack < 0))
-        return session.backingTrack;
-    return session.leadTrack;
+    if (! juce::isPositiveAndBelow (index, (int) session.tabs.size()))
+        return {};
+
+    const auto& t = session.tabs[(size_t) index];
+    if (t.name.isNotEmpty())
+        return t.name;
+
+    // Guitar Pro で、そのファイルを今読み込んでいれば、トラックの名前
+    if (t.hasFile() && ! t.isPdf() && t.path == loadedScorePath)
+        if (const auto& tracks = scoreViewer.getTracks(); juce::isPositiveAndBelow (t.track, (int) tracks.size()))
+            if (tracks[(size_t) t.track].name.isNotEmpty())
+                return tracks[(size_t) t.track].name;
+
+    if (t.hasFile())
+        return juce::File (t.path).getFileNameWithoutExtension();
+    return Session::defaultTabName (index);
 }
 
-void SessionScreen::resetParts()
+void SessionScreen::setUpTabTrack()
 {
-    session.leadTrack = session.backingTrack = -1;
-    session.backingActive = false;
-    updatePartButtons();
-}
-
-void SessionScreen::setUpParts()
-{
-    // PDF: トラックは無い。リード・バッキングは PDF の1つ目・2つ目 (タブ譜の音も無いので、トラックの番号は使わない)
-    if (session.isPdfScore())
+    auto& t = session.tab();
+    if (! t.hasFile() || t.isPdf())
     {
-        session.leadTrack = session.backingTrack = -1;
-        if (! session.hasPdfBacking())
-            session.backingActive = false;
-        updatePartButtons();
+        updateTrackTabs();
         return;
     }
 
     const auto& tracks = scoreViewer.getTracks();
-    const auto valid = [&tracks] (int track) { return juce::isPositiveAndBelow (track, (int) tracks.size()); };
     const auto wasDirty = isDirty();
     bool askNow = false;
 
-    if (! valid (session.leadTrack))   session.leadTrack = -1;
-    if (! valid (session.backingTrack)) session.backingTrack = -1;
+    if (! juce::isPositiveAndBelow (t.track, (int) tracks.size()))
+        t.track = -1;
 
-    // まだ決めていない (新しく入れたタブ譜・前からあるセッション) なら、ギターのトラックから仮に決め、
-    // 選ぶ画面を出す (作者の指示: タブ譜を入れたら、リードかバッキングを必ず選んでもらう)。
+    // まだ決めていない (新しく選んだファイル) なら、ギターのトラックから仮に決める。ギターが 2 つ以上なら、選ぶ画面を出す。
     // セットリストの通し再生では、カウントダウンを止めないよう、聞かずに仮のまま使う
-    if (session.leadTrack < 0 && session.backingTrack < 0 && ! tracks.empty())
+    if (t.track < 0 && ! tracks.empty())
     {
-        const auto assignment = ScoreParts::assign (tracks);
-        session.leadTrack = assignment.lead;
-        session.backingTrack = assignment.backing;
-        session.backingActive = false;
-        askNow = ! openContext.isSetlist();
+        // 同じファイルのほかのタブで使っていないギターのトラックを選ぶ
+        std::vector<int> used;
+        for (int i = 0; i < (int) session.tabs.size(); ++i)
+            if (i != session.activeTab && session.tabs[(size_t) i].path == t.path)
+                used.push_back (session.tabs[(size_t) i].track);
+        auto candidates = ScoreParts::guitarTracks (tracks);
+        if (candidates.empty())
+            candidates.push_back (0);
+        t.track = candidates.front();
+        for (auto c : candidates)
+            if (std::find (used.begin(), used.end(), c) == used.end())
+            {
+                t.track = c;
+                break;
+            }
+        askNow = ScoreParts::guitarTracks (tracks).size() >= 2 && ! openContext.isSetlist();
         partsChoiceWasClean = ! wasDirty;
     }
 
-    if (session.backingTrack < 0)
-        session.backingActive = false;
-    if (session.leadTrack < 0 && session.backingTrack >= 0)
-        session.backingActive = true;   // バッキングだけ
-
-    // 表示しているトラックを、今のパートに合わせる
-    if (const auto track = activePartTrack(); track >= 0 && track != session.scoreTrackIndex)
-    {
-        session.scoreTrackIndex = track;
-        scoreViewer.showTrack (track);
-    }
+    if (t.track >= 0)
+        scoreViewer.showTrack (t.track);
 
     // 自動で決めただけなら「未保存」にしない (次に保存したときに一緒に保存される)
     if (! wasDirty)
         markSaved();
 
-    updatePartButtons();
+    updateTrackTabs();
 
     if (askNow)
-        chooseParts (true);
+        chooseTabTrack (true);
 }
 
-void SessionScreen::chooseParts (bool required)
+void SessionScreen::chooseTabTrack (bool justLoaded)
 {
     const auto& tracks = scoreViewer.getTracks();
-    if (tracks.empty())
+    if (tracks.empty() || session.isPdfScore() || session.scorePath() != loadedScorePath)
     {
-        setStatus ("タブ譜を選ぶと、リードとバッキングのトラックを選べます"_jp);
+        setStatus ("Guitar Pro のタブ譜を選ぶと、トラックを選べます"_jp);
         return;
     }
 
@@ -3450,196 +3340,281 @@ void SessionScreen::chooseParts (bool required)
     for (auto track : candidates)
         names.add (ScoreParts::displayName (tracks, track));
 
-    const auto message = (required ? "タブ譜を読み込みました。"_jp : juce::String())
-                       + "このタブ譜のギターのトラックを、リードとバッキングのどちらにするか選んでください (最大2つ。どちらか1つでもよい)。"_jp;
-    partsWindow = std::make_unique<AppDialog> ("リードとバッキング"_jp, message, juce::MessageBoxIconType::NoIcon, this);
-
-    // どちらも「なし」を選べる (1トラックのタブ譜をバッキングにするとき)。両方「なし」なら、最初のトラックをリードにする
-    juce::StringArray choices { "なし"_jp };
-    choices.addArray (names);
-    partsWindow->addComboBox ("lead", choices, "リード"_jp);
-    partsWindow->addComboBox ("backing", choices, "バッキング"_jp);
-
-    const auto indexOf = [&candidates] (int track)
-    {
-        const auto it = std::find (candidates.begin(), candidates.end(), track);
-        return it == candidates.end() ? -1 : (int) std::distance (candidates.begin(), it);
-    };
-    partsWindow->getComboBoxComponent ("lead")->setSelectedItemIndex (indexOf (session.leadTrack) + 1);
-    partsWindow->getComboBoxComponent ("backing")->setSelectedItemIndex (indexOf (session.backingTrack) + 1);
-
-    // タブ譜を入れたときは、必ずどちらかを選ぶ (キャンセルは無い。仮に決めた組み合わせのまま OK でもよい)
+    const auto message = (justLoaded ? "タブ譜を読み込みました。"_jp : juce::String())
+                       + "このタブ (「"_jp + tabName (session.activeTab) + "」) で出すトラックを選んでください。"_jp;
+    partsWindow = std::make_unique<AppDialog> ("トラックを選ぶ"_jp, message, juce::MessageBoxIconType::NoIcon, this);
+    partsWindow->addComboBox ("track", names, "トラック"_jp);
+    const auto it = std::find (candidates.begin(), candidates.end(), session.tab().track);
+    partsWindow->getComboBoxComponent ("track")->setSelectedItemIndex (it == candidates.end() ? 0 : (int) std::distance (candidates.begin(), it));
     partsWindow->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    if (! required)
-        partsWindow->addButton ("キャンセル"_jp, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    partsWindow->addButton ("キャンセル"_jp, 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     partsWindow->enterModalState (true, juce::ModalCallbackFunction::create (
-        [safe = juce::Component::SafePointer (this), candidates, required] (int result)
+        [safe = juce::Component::SafePointer (this), candidates, justLoaded, tabIndex = session.activeTab] (int result)
         {
             if (safe == nullptr || safe->partsWindow == nullptr)
                 return;
 
-            if (result == 1)
+            if (result == 1 && tabIndex == safe->session.activeTab)
             {
-                const auto lead = safe->partsWindow->getComboBoxComponent ("lead")->getSelectedItemIndex() - 1;
-                const auto backing = safe->partsWindow->getComboBoxComponent ("backing")->getSelectedItemIndex() - 1;
-                const auto trackAt = [&candidates] (int i) { return juce::isPositiveAndBelow (i, (int) candidates.size()) ? candidates[(size_t) i] : -1; };
-
-                safe->session.leadTrack = trackAt (lead);
-                safe->session.backingTrack = trackAt (backing);
-                if (safe->session.backingTrack == safe->session.leadTrack)
-                    safe->session.backingTrack = -1;   // 同じトラックは 2つにしない
-                if (safe->session.leadTrack < 0 && safe->session.backingTrack < 0)
-                    safe->session.leadTrack = candidates.front();   // どちらかは必ず決める
-
-                // バッキングだけなら、バッキングを出す。両方あるなら、今出しているほうのまま
-                safe->switchPart (safe->session.leadTrack < 0 || (safe->session.backingActive && safe->session.backingTrack >= 0), false);
-
-                // 開いたときに聞いたのなら、選んだ結果をそのまま保存する (保存しないと、次に開いたときにまた聞くため)。
-                // ほかに未保存の変更があるときは、いつもの保存に任せる
-                if (required && safe->partsChoiceWasClean && safe->writeToDisk())
-                    safe->markSaved();
+                const auto chosen = safe->partsWindow->getComboBoxComponent ("track")->getSelectedItemIndex();
+                if (juce::isPositiveAndBelow (chosen, (int) candidates.size()))
+                {
+                    safe->session.tab().track = candidates[(size_t) chosen];
+                    safe->scoreViewer.showTrack (safe->session.tab().track);
+                    safe->updateTrackTabs();
+                }
             }
+
+            // 開いたときに聞いたのなら、選んだ結果をそのまま保存する (保存しないと、次に開いたときにまた聞くため)。
+            // ほかに未保存の変更があるときは、いつもの保存に任せる
+            if (justLoaded && safe->partsChoiceWasClean && safe->writeToDisk())
+                safe->markSaved();
 
             safe->partsWindow = nullptr;
             safe->grabKeyboardFocus();
         }), false);
 }
 
-void SessionScreen::switchPart (bool backing, bool fromUser)
+void SessionScreen::selectTab (int index, bool fromUser)
 {
-    if (fromUser)
-        toneBeforeAuto.reset();   // 自分でパートを切り替えた (そのパートのプリセットの音色になる): これを保存する
+    if (! juce::isPositiveAndBelow (index, (int) session.tabs.size()))
+        return;
 
-    // リード・バッキングの切り替え (と、それに合わせたプリセットの音色) は、セッションの変更として扱わない (作者の指示)。
+    const auto& next = session.tabs[(size_t) index];
+
+    // 編集した .gp を保存しないまま、別のファイルのタブにすると、編集が消えるので止める
+    if (! scoreEdits.empty() && next.path != loadedScorePath)
+    {
+        setStatus ("タブ譜の編集を保存 (Ctrl+S) してから、別のファイルのタブに切り替えてください"_jp);
+        updateTrackTabs();
+        return;
+    }
+
+    if (fromUser)
+        toneBeforeAuto.reset();   // 自分でタブを切り替えた (そのタブのプリセットの音色になる): これを保存する
+
+    // タブの切り替え (と、それに合わせたプリセットの音色) は、セッションの変更として扱わない (作者の指示)。
     // 切り替えるだけで「保存しますか？」と聞かれないよう、ほかに変更が無ければ「保存済み」のままにする
     const auto wasDirty = isDirty();
+    session.activeTab = index;
+    const auto& t = session.tab();
 
-    if (session.isPdfScore())
+    if (t.path != loadedScorePath)
     {
-        // PDF: バッキングの PDF がまだ無ければ、選んでもらう (選んだら、そのまま切り替わる)
-        if (backing && ! session.hasPdfBacking())
-        {
-            updatePartButtons();   // 押してオンになったボタンを戻す
-            if (fromUser)
-                choosePdfPart (true);
-            return;
-        }
-
-        // 表示する PDF が変わったら読み直す
-        const auto before = session.currentScorePath();
-        session.backingActive = backing;
-        if (session.currentScorePath() != before)
-        {
-            pdfPendingRepeatStart = -1.0;
-            scoreEdits.clear();   // タブ譜を読み直すと、ページの編集は消える
-            scoreViewer.load (currentScoreFile(), 0);
-            updateScoreUi();
-        }
+        pdfPendingRepeatStart = -1.0;
+        loadScore();   // 別のファイル (か、空のタブ) なら読み直す
     }
     else
     {
-        if (backing && session.backingTrack < 0)
-            backing = false;
-        if (! backing && session.leadTrack < 0 && session.backingTrack >= 0)
-            backing = true;   // バッキングだけ
-
-        session.backingActive = backing;
-
-        if (const auto track = activePartTrack(); track >= 0 && track != session.scoreTrackIndex)
-        {
-            session.scoreTrackIndex = track;
-            scoreViewer.showTrack (track);
-        }
+        if (t.isPdf())
+            sendPdfRepeats();
+        else if (t.track >= 0)
+            scoreViewer.showTrack (t.track);
+        updateScoreUi();
     }
 
-    // そのパートに割り当てたプリセットの音色にする
     if (fromUser)
     {
+        // そのタブに割り当てたプリセットの音色にする
         const auto slot = currentPartPreset();
         if (slot > 0 && ! session.toneSlots[(size_t) slot - 1].isEmpty())
             applyPreset (slot);
 
-        setStatus ((backing ? "バッキング"_jp : "リード"_jp) + "のタブ譜にしました"_jp
+        setStatus ("「"_jp + tabName (index) + "」のタブにしました"_jp
                    + (slot > 0 ? " (プリセット "_jp + juce::String (slot) + ")" : juce::String()));
     }
 
-    // 最後に選んだトラックを覚える (作者の指示: 次に開いたとき、そのトラックから始める)。
-    // ほかに未保存の変更が無ければ、そのまま保存する (変更として「保存 *」にはしない)。あれば次の保存で一緒に保存される
+    // 最後に選んだタブを覚える (次に開いたとき、そのタブから始める)。
+    // ほかに未保存の変更が無ければ、そのまま保存する (変更として「保存 *」にはしない)
     if (fromUser && ! wasDirty && writeToDisk())
         markSaved();
 
-    // 音色の自動切り替えはパートごと (作者の指示 2026-12-20): 次のタイマーで、新しいパートの切り替えを当て直す
+    // 音色の自動切り替え・区間の BPM はタブごと: 次のタイマーで当て直す・テンポを作り直す
     lastToneChangeIndex = -2;
+    updateEngineTempoMap();
 
-    updatePartButtons();
+    updateTrackTabs();
     updatePresetButtons();
+}
+
+void SessionScreen::stepTab (int direction)
+{
+    const auto n = (int) session.tabs.size();
+    if (n < 2)
+        return;
+    selectTab ((session.activeTab + direction + n) % n, true);
+}
+
+void SessionScreen::addScoreTab()
+{
+    if (! scoreEdits.empty())
+    {
+        setStatus ("タブ譜の編集を保存 (Ctrl+S) してから、新しいタブを作ってください"_jp);
+        return;
+    }
+
+    const auto index = session.addTab();
+    if (index < 0)
+    {
+        setStatus ("タブは "_jp + juce::String (Session::maxTabs) + " つまでです"_jp);
+        return;
+    }
+
+    // 空のタブ: 左の大きな枠に「＋ タブ譜を選択」を出して、ファイルを待つ (作者の指示)
+    selectTab (index, true);
+    resized();
+}
+
+void SessionScreen::showTabMenu (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) session.tabs.size()))
+        return;
+
+    // 右クリックしたタブにしてから、メニューを出す (トラック・ファイルの操作は今のタブにするため)
+    if (index != session.activeTab)
+    {
+        selectTab (index, true);
+        if (session.activeTab != index)
+            return;   // 切り替えられなかった (編集が未保存)
+    }
+
+    const auto& t = session.tab();
+    enum { renameId = 1, trackId, fileId, removeScoreId, closeId };
+    juce::PopupMenu menu;
+    menu.addItem (renameId, "名前を変更"_jp);
+    if (t.hasFile() && ! t.isPdf())
+        menu.addItem (trackId, "トラックを選ぶ"_jp, scoreViewer.getTracks().size() > 1);
+    menu.addItem (fileId, t.hasFile() ? "タブ譜を選び直す… (Guitar Pro・PDF)"_jp : "タブ譜を選ぶ… (Guitar Pro・PDF)"_jp);
+    menu.addSeparator();
+    menu.addItem (removeScoreId, "タブ譜を外す (タブは残す)"_jp, t.hasFile());
+    menu.addItem (closeId, "このタブを消す"_jp);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                        [safe = juce::Component::SafePointer (this), index] (int result)
+    {
+        if (safe == nullptr || result == 0 || safe->session.activeTab != index)
+            return;
+
+        if (result == renameId)       safe->renameTab (index);
+        if (result == trackId)        safe->chooseTabTrack (false);
+        if (result == fileId)         safe->chooseScoreFile();
+        if (result == removeScoreId)  safe->removeScore();
+        if (result == closeId)        safe->removeScoreTab (index);
+    });
+}
+
+void SessionScreen::removeScoreTab (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) session.tabs.size()))
+        return;
+
+    const auto remove = [safe = juce::Component::SafePointer (this), index]
+    {
+        if (safe == nullptr || ! juce::isPositiveAndBelow (index, (int) safe->session.tabs.size()))
+            return;
+
+        const auto name = safe->tabName (index);
+        safe->session.removeTab (index);
+        safe->selectTab (safe->session.activeTab, false);   // 残ったタブ (のファイル) を出す
+        safe->setStatus ("「"_jp + name + "」のタブを消しました"_jp);
+        safe->resized();
+    };
+
+    // ファイルや音色の切り替えのあるタブは、消す前に聞く
+    const auto& t = session.tabs[(size_t) index];
+    if (! t.hasFile() && t.toneChanges.empty())
+    {
+        remove();
+        return;
+    }
+
+    auto* dialog = new AppDialog ("タブを消す"_jp,
+                                  "「"_jp + tabName (index) + "」のタブを消しますか？ このタブの音色の自動切り替え・PDF の繰り返しも消えます (タブ譜のファイルは消えません)"_jp,
+                                  juce::MessageBoxIconType::QuestionIcon, this);
+    dialog->addButton ("消す"_jp, 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("キャンセル"_jp, 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([remove] (int result)
+    {
+        if (result == 1)
+            remove();
+    }), true);
+}
+
+void SessionScreen::moveScoreTab (int from, int to)
+{
+    session.moveTab (from, to);
+    updateTrackTabs();
+}
+
+void SessionScreen::renameTab (int index)
+{
+    askName ("タブの名前"_jp, session.tabs[(size_t) index].name, Session::maxPartNameLength,
+             [safe = juce::Component::SafePointer (this), index] (const juce::String& name)
+    {
+        if (safe == nullptr || ! juce::isPositiveAndBelow (index, (int) safe->session.tabs.size()))
+            return;
+        safe->session.tabs[(size_t) index].name = name;
+        safe->updateTrackTabs();
+    });
 }
 
 void SessionScreen::sendTabTracks()
 {
-    // 鳴らすのはリード・バッキングのトラックだけ (ほかのトラックは鳴らさない)。音は再生中だけ出る (ScoreViewer::setPosition)
+    // 鳴らすのは、今のファイルの .gp のタブのトラックだけ (ほかのトラックは鳴らさない)。音は再生中だけ出る (ScoreViewer::setPosition)
     std::vector<ScoreViewer::MidiTrack> tracks;
-    if (hasLeadTab())
-        tracks.push_back ({ session.leadTrack, session.mixLeadTab, session.muteLeadTab });
-    if (hasBackingTab())
-        tracks.push_back ({ session.backingTrack, session.mixBackingTab, session.muteBackingTab });
+    for (int i = 0; i < (int) midiRowTabs.size(); ++i)
+    {
+        const auto& t = session.tabs[(size_t) midiRowTabs[(size_t) i]];
+        tracks.push_back ({ t.track, t.midiVolume, t.midiMuted });
+        tabMidiSliders[(size_t) i].setAlpha (t.midiMuted ? 0.5f : 1.0f);
+    }
     scoreViewer.setMidiTracks (tracks);
-
-    leadTabSlider.setAlpha (session.muteLeadTab ? 0.5f : 1.0f);
-    backingTabSlider.setAlpha (session.muteBackingTab ? 0.5f : 1.0f);
 }
 
-void SessionScreen::updatePartButtons()
+void SessionScreen::updateTrackTabs()
 {
-    sendTabTracks();
-    updateToneMarks();   // 再生バーの音色の切り替えの印は、今のパートのもの
-
-    // ミキサーのタブ譜の行 (リード・バッキング) は、そのトラックがあるときだけ出す
-    if ((hasLeadTab() || hasBackingTab()) != tabRowsShown)
-        resized();
-
+    // タブ
+    std::vector<TrackTabBar::Item> items;
     const auto& tracks = scoreViewer.getTracks();
-
-    // PDF: リードは1つ目の PDF、バッキングは2つ目の PDF。バッキングが無くても押せる (押すと PDF を選ぶ)
-    if (session.isPdfScore())
+    for (int i = 0; i < (int) session.tabs.size(); ++i)
     {
-        leadButton.setButtonText (partName (false));
-        backingButton.setButtonText (partName (true));
-        const auto showingBacking = session.hasPdfBacking() && session.backingActive;
-        leadButton.setEnabled (true);
-        backingButton.setEnabled (true);
-        leadButton.setToggleState (! showingBacking, juce::dontSendNotification);
-        backingButton.setToggleState (showingBacking, juce::dontSendNotification);
-        leadButton.setTooltip ("リード: "_jp + juce::File (session.scorePath).getFileName() + "。右クリックで PDF を選び直せます"_jp);
-        backingButton.setTooltip (session.hasPdfBacking()
-                                      ? "バッキング: "_jp + juce::File (session.pdfBackingPath).getFileName() + "。右クリックで選び直す・外す"_jp
-                                      : "バッキングの PDF がありません。押すと選べます"_jp);
-        return;
+        const auto& t = session.tabs[(size_t) i];
+        juce::String tip;
+        if (! t.hasFile())
+            tip = "タブ譜がまだありません。右クリックで選べます"_jp;
+        else if (! t.isPdf() && t.path == loadedScorePath && t.track >= 0)
+            tip = juce::File (t.path).getFileName() + " / " + ScoreParts::displayName (tracks, t.track);
+        else
+            tip = juce::File (t.path).getFileName();
+        items.push_back ({ tabName (i), tip + "\n"_jp + "右クリック: 名前・トラック・ファイル・消す。ドラッグで順を変える"_jp, ! t.hasFile() });
     }
+    trackTabs.setItems (std::move (items), session.activeTab, (int) session.tabs.size() < Session::maxTabs);
 
-    // タブ譜が無ければどちらも選ばない。タブ譜があれば、どちらか (今のパート) が必ず選ばれている
-    const auto hasScore = session.scorePath.isNotEmpty();
-    const auto hasLead = hasScore && session.leadTrack >= 0;
-    const auto hasBacking = hasScore && session.backingTrack >= 0;
-    const auto showingBacking = hasBacking && (session.backingActive || ! hasLead);
-
-    leadButton.setButtonText (partName (false));   // 作者が付けた名前 (右クリックで変える)
-    backingButton.setButtonText (partName (true));
-    leadButton.setEnabled (hasLead);
-    backingButton.setEnabled (hasBacking);
-    leadButton.setToggleState (hasLead && ! showingBacking, juce::dontSendNotification);
-    backingButton.setToggleState (showingBacking, juce::dontSendNotification);
-
-    const auto tip = [&tracks] (const juce::String& part, int track)
+    // ミキサーのタブ譜の音の行: 今読み込んでいる .gp を使うタブ (トラックの決まっているもの)
+    std::vector<int> rows;
+    for (int i = 0; i < (int) session.tabs.size(); ++i)
     {
-        const auto name = ScoreParts::displayName (tracks, track);
-        return part + (name.isNotEmpty() ? ": "_jp + name : juce::String()) + "。右クリックでトラックを選び直せます"_jp;
-    };
-    leadButton.setTooltip (hasLead ? tip ("リード"_jp, session.leadTrack)
-                                   : hasScore ? "リードのトラックがありません。右クリックでトラックを選べます"_jp : "タブ譜を選ぶと使えます"_jp);
-    backingButton.setTooltip (hasBacking ? tip ("バッキング"_jp, session.backingTrack)
-                                         : hasScore ? "バッキングのトラックがありません。右クリックでトラックを選べます"_jp : "タブ譜を選ぶと使えます"_jp);
+        const auto& t = session.tabs[(size_t) i];
+        if (t.hasFile() && ! t.isPdf() && t.path == loadedScorePath && t.track >= 0)
+            rows.push_back (i);
+    }
+    midiRowTabs = rows;
+    for (int i = 0; i < (int) midiRowTabs.size(); ++i)
+    {
+        const auto& t = session.tabs[(size_t) midiRowTabs[(size_t) i]];
+        const auto name = tabName (midiRowTabs[(size_t) i]);
+        tabMidiLabels[(size_t) i].setText (name, juce::dontSendNotification);
+        tabMidiLabels[(size_t) i].setTooltip ("タブ譜の「"_jp + name + "」のトラックの音 (MIDI)"_jp);
+        tabMidiSliders[(size_t) i].setValue (t.midiVolume, juce::dontSendNotification);
+        tabMidiMuteButtons[(size_t) i].setToggleState (t.midiMuted, juce::dontSendNotification);
+        tabMidiMuteButtons[(size_t) i].setTooltip ("タブ譜の「"_jp + name + "」の音を消します"_jp);
+    }
+    sendTabTracks();
+    updateToneMarks();   // 再生バーの音色の切り替えの印は、今のタブのもの
+
+    if ((int) midiRowTabs.size() != tabRowsShown)
+        resized();
 }
 
 //==============================================================================
@@ -3670,7 +3645,7 @@ void SessionScreen::pressPreset (int slot)
 
     toneBeforeAuto.reset();   // 自分で選んだ: これを保存する
 
-    const auto part = session.backingActive ? "バッキング"_jp : "リード"_jp;
+    const auto part = "「"_jp + tabName (session.activeTab) + "」のタブ"_jp;
 
     // VST を選んでいるときの、空のプリセット 2・3: VST を選んでもらう (作者の指示。1 は最初に選んだ VST になる)
     if (session.toneSlots[(size_t) slot - 1].isEmpty() && isPluginToneSelected() && slot >= 2)
@@ -3721,7 +3696,7 @@ void SessionScreen::stepPreset (int direction)
 std::vector<RadialMenu::Item> SessionScreen::makeRadialItems()
 {
     const bool hasLoop = session.loopEndMs > session.loopStartMs;
-    const bool hasTwoParts = (session.leadTrack >= 0 && session.backingTrack >= 0) || session.hasPdfBacking();
+    const bool hasTwoParts = session.tabs.size() > 1;
     bool hasPresets = false;
     for (const auto& slot : session.toneSlots)
         hasPresets = hasPresets || ! slot.isEmpty();
@@ -3737,7 +3712,7 @@ std::vector<RadialMenu::Item> SessionScreen::makeRadialItems()
         { session.muteSource ? "音源ミュート解除"_jp : "音源ミュート"_jp,
                                          [this] { toggleSourceMute(); } },
         { "左の音色プリセット"_jp,       [this] { stepPreset (-1); }, hasPresets },
-        { "トラック切り替え"_jp,         [this] { switchPart (! session.backingActive, true); }, hasTwoParts },
+        { "トラック切り替え"_jp,         [this] { stepTab (1); }, hasTwoParts },
     };
 }
 
@@ -3937,8 +3912,9 @@ void SessionScreen::chooseVstForPreset (int preset)
 void SessionScreen::clearPreset (int slot)
 {
     session.toneSlots[(size_t) slot - 1] = {};
-    if (session.leadPreset == slot)    session.leadPreset = 0;
-    if (session.backingPreset == slot) session.backingPreset = 0;
+    for (auto& t : session.tabs)
+        if (t.preset == slot)
+            t.preset = 0;
     updatePresetButtons();
 }
 
@@ -3980,7 +3956,7 @@ void SessionScreen::showPresetMenu (int slot)
 void SessionScreen::updatePresetButtons()
 {
     const auto current = currentPartPreset();
-    const auto part = session.backingActive ? "バッキング"_jp : "リード"_jp;
+    const auto part = "「"_jp + tabName (session.activeTab) + "」のタブ"_jp;
 
     for (int i = 0; i < Session::numToneSlots; ++i)
     {
@@ -4008,7 +3984,7 @@ void SessionScreen::updateLoading()
 
     // タブ譜: 描き終えた (ファイルが無い・タブ譜が無いなら待たない)
     const auto scoreFile = currentScoreFile();
-    const bool scoreReady = session.scorePath.isEmpty() || ! scoreFile.existsAsFile() || scoreViewer.isRendered();
+    const bool scoreReady = session.scorePath().isEmpty() || ! scoreFile.existsAsFile() || scoreViewer.isRendered();
 
     // 音源: 再生できる・読めなかった (音源が無いなら待たない)
     const bool sourceDone = ! hasSource() || sourceReady || sourceFailed;
@@ -4782,7 +4758,7 @@ void SessionScreen::placeWebViews()
     else
         youtube.setCorners (8.0f, findColour (ThemeColourIds::panel), findColour (ThemeColourIds::border));
 
-    if (session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile() && canShow && scoreTargetVisible)
+    if (session.scorePath().isNotEmpty() && currentScoreFile().existsAsFile() && canShow && scoreTargetVisible)
         scoreViewer.placeOver (scoreTarget);
     else
         scoreViewer.hide();
@@ -5089,13 +5065,14 @@ void SessionScreen::resized()
         // 音色 (作者のレイアウト): 見出し、音色のボタン、区切り線、名前 (NAM のモデル。VST はカードの中)、プリセット
         constexpr int toneButtonHeight = 44, toneDividerHeight = 17, toneNameHeight = 26, presetRowHeight = 34;
         const int toneHeight = 20 + 6 + toneButtonHeight + toneDividerHeight + (showPlugin ? 0 : toneNameHeight) + 8 + presetRowHeight;
-        const int tabRows = (hasLeadTab() ? 1 : 0) + (hasBackingTab() ? 1 : 0);   // タブ譜の音 (MIDI) の行
+        const int tabRows = (int) midiRowTabs.size();   // タブ譜の音 (MIDI) の行
         const int mixerHeight = headingHeight + (3 + tabRows) * rowHeight;
-        tabRowsShown = tabRows > 0;
+        tabRowsShown = tabRows;
         constexpr int tempoHeight = headingHeight + 3 * rowHeight + 2 * 4;   // BPM・タブ譜だけ・拍の位置
         const int sourceExtra = headingHeight + 30 + (hasSource() ? 0 : 40);   // 開始・終了位置は再生バーの右クリックで決める (作者の指示)
         constexpr int cardChrome = 16 + 8;   // カードの内側の余白と、カードの間
         constexpr int labelWidth = 84;       // 行の名前の列。狭くして、スライダーを長くする
+        constexpr int muteWidth = 36;        // ミュートのアイコンの列
 
         // 動画はパネルの横幅いっぱいの 16:9 (作者の指示: 縦が短すぎて小さかった)。その下のカードはスクロールするので、
         // 下に最低 160px (カード1枚ぶんほど) を残すときだけ小さくする
@@ -5235,29 +5212,32 @@ void SessionScreen::resized()
             {
                 auto row = mixer.removeFromTop (rowHeight);
                 label->setBounds (row.removeFromLeft (labelWidth));
-                auto muteArea = row.removeFromRight (64);
+                // ミュートはスピーカーのアイコン (作者の画像 2026-12-25)。押せる所は 32×行の高さ
+                auto muteArea = row.removeFromRight (muteWidth);
                 if (slider == &sourceGainSlider)
-                    sourceMuteButton.setBounds (muteArea.reduced (0, 3).withTrimmedLeft (6));
+                    sourceMuteButton.setBounds (muteArea.withTrimmedLeft (4));
                 if (slider == &guitarGainSlider)
-                    guitarMuteButton.setBounds (muteArea.reduced (0, 3).withTrimmedLeft (6));
+                    guitarMuteButton.setBounds (muteArea.withTrimmedLeft (4));
                 slider->setBounds (row);
             }
 
-            // タブ譜の音 (MIDI): リード・バッキングのトラックがあるときだけ
-            for (auto [label, slider, mute, shown] : { std::tuple<juce::Label*, juce::Slider*, juce::Button*, bool>
-                                                           { &leadTabLabel, &leadTabSlider, &leadTabMuteButton, hasLeadTab() },
-                                                       { &backingTabLabel, &backingTabSlider, &backingTabMuteButton, hasBackingTab() } })
+            // タブ譜の音 (MIDI): 今のファイルの .gp のタブのトラック (midiRowTabs)
+            for (int i = 0; i < Session::maxTabs; ++i)
             {
-                label->setVisible (shown);
-                slider->setVisible (shown);
-                mute->setVisible (shown);
+                const auto shown = i < (int) midiRowTabs.size();
+                auto& label = tabMidiLabels[(size_t) i];
+                auto& slider = tabMidiSliders[(size_t) i];
+                auto& mute = tabMidiMuteButtons[(size_t) i];
+                label.setVisible (shown);
+                slider.setVisible (shown);
+                mute.setVisible (shown);
                 if (! shown)
                     continue;
 
                 auto row = mixer.removeFromTop (rowHeight);
-                label->setBounds (row.removeFromLeft (labelWidth));
-                mute->setBounds (row.removeFromRight (64).reduced (0, 3).withTrimmedLeft (6));
-                slider->setBounds (row);
+                label.setBounds (row.removeFromLeft (labelWidth));
+                mute.setBounds (row.removeFromRight (muteWidth).withTrimmedLeft (4));
+                slider.setBounds (row);
             }
 
             // テンポ: BPM と TAP、タブ譜だけのずらし、拍の位置のずらし
@@ -5339,53 +5319,48 @@ void SessionScreen::resized()
         sidePanelButton.setBounds (rightMargin.withSizeKeepingCentre (24, 64));
     }
 
-    //==== 左: タブ譜の見出し、タブ譜、再生位置バー ====
-    // 右寄せで「ここから流す・小節を同じ幅に」(「タブ譜を外す」はリード・バッキングの右クリック)。左はリード・バッキング
-    // (作者のレイアウトの左の「リード」「バッキング」は、タブ譜の切り替えを作るときに置く)
-    // タブ譜が無いときは、見出しのボタンが全部隠れていて行が空く。その行を取らず、左の大きな枠 (入れ替え中の動画・
-    // 「＋ タブ譜を選択」) の上端を、右のパネルの上端にそろえる (作者の指示 2026-12-16)
-    const bool hasScoreHeader = session.scorePath.isNotEmpty();
-    auto scoreHeader = area.removeFromTop (hasScoreHeader ? 34 : 0);
+    //==== 左: タブ譜のタブ、タブ譜、再生位置バー ====
+    // 作者の画像 (2026-12-25): 左にタブ譜のタブ (ブラウザのタブのように、下のタブ譜の枠につなげる)。
+    // 右寄せで「ここから流す」(ピン)・「小節を同じ幅に」(|↔|) のアイコン。PDF のときは、タブの右に「流れる速さ」。
+    // 動画を左の大きな枠に出していて、どのタブにもタブ譜が無いときは、タブの行を取らず、左の大きな枠の上端を
+    // 右のパネルの上端にそろえる (作者の指示 2026-12-16)
+    const bool showTabRow = ! isSwapped() || session.hasAnyScore();
+    trackTabs.setVisible (showTabRow);
+    auto scoreHeader = area.removeFromTop (showTabRow ? 32 : 0);
+    if (showTabRow)
     {
-        // PDF のときは「タブ譜が流れる速度」の欄が入るので、ボタンを少し細くする (文字は収まる幅)
         const bool pdf = session.isPdfScore();
-        const bool hasScore = hasScoreHeader;   // 無ければ、タブ譜のためのボタンは隠している (updatePdfUi)
-        const int partWidth = pdf ? 76 : 90;
-        if (hasScore)
-        {
-            auto partsArea = scoreHeader.removeFromLeft (partWidth + 6 + partWidth);
-            leadButton.setBounds (partsArea.removeFromLeft (partWidth).reduced (0, 2));
-            partsArea.removeFromLeft (6);
-            backingButton.setBounds (partsArea.removeFromLeft (partWidth).reduced (0, 2));
-            scoreHeader.removeFromLeft (pdf ? 8 : 12);
-        }
 
         // 右から並べる。隠しているボタンは詰める
         const auto placeRight = [&scoreHeader] (juce::Component& c, int width)
         {
             if (! c.isVisible())
                 return;
-            c.setBounds (scoreHeader.removeFromRight (width).reduced (0, 2));
-            scoreHeader.removeFromRight (6);
+            c.setBounds (scoreHeader.removeFromRight (width).withSizeKeepingCentre (width, 30));
+            scoreHeader.removeFromRight (4);
         };
         // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
-        placeRight (equalBarsButton, 120);
-        placeRight (scoreStartButton, pdf ? 140 : 120);   // 「ここから流す」(PDF は「スクロール開始位置」。作者のレイアウト)
-        scoreHeader.removeFromRight (2);
+        placeRight (equalBarsButton, 34);
+        placeRight (scoreStartButton, 34);   // 「ここから流す」(PDF は「スクロール開始位置」)
+        scoreHeader.removeFromRight (8);
 
-        // PDF のときは、リード・バッキングの右に「タブ譜が流れる速度」とスライダー (ミキサーと同じ形)。
+        // タブ: 欲しい幅 (タブの文字の幅) まで。PDF の「流れる速さ」の分は残す
+        const auto pdfWidth = pdf ? 300 : 0;
+        const auto tabsWidth = juce::jmin (trackTabs.getPreferredWidth(), juce::jmax (120, scoreHeader.getWidth() - pdfWidth));
+        trackTabs.setBounds (scoreHeader.removeFromLeft (tabsWidth));
+
+        // PDF のときは、タブの右に「タブ譜が流れる速度」とスライダー (ミキサーと同じ形)。
         // 名前は文字の幅、スライダーは残りの幅 (広いときは 220 まで)
         if (pdf)
         {
+            scoreHeader.removeFromLeft (12);
             const auto labelWidth = juce::GlyphArrangement::getStringWidthInt (pdfSpeedLabel.getFont(), pdfSpeedLabel.getText()) + 10;
             pdfSpeedLabel.setBounds (scoreHeader.removeFromLeft (juce::jmin (labelWidth, scoreHeader.getWidth())));
-            pdfSpeedSlider.setBounds (scoreHeader.removeFromLeft (juce::jmin (220, scoreHeader.getWidth())).reduced (0, 3));
+            pdfSpeedSlider.setBounds (scoreHeader.removeFromLeft (juce::jmin (220, scoreHeader.getWidth())).reduced (0, 4));
         }
     }
     positionLabel.setVisible (false);   // 「小節 ○ 拍 ○」は、作者のレイアウトに無いので出さない (タブ譜のカーソルと再生バーで分かる)
-    // タブ譜のファイル名は出さない (作者の指示)。残りの幅は空けておく
-    if (hasScoreHeader)
-        area.removeFromTop (6);
+    // タブ譜のファイル名は出さない (作者の指示)。タブは下の枠に、すきまなくつなげる
 
     // セットリスト用メニュー (Setlist で開いたときだけ)。右のパネルの高さを減らさないよう、左の列の下に置く
     if (openContext.isSetlist())

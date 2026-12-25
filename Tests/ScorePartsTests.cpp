@@ -52,14 +52,18 @@ public:
             expect (ScoreParts::displayName (tracks, 5).isEmpty());
         }
 
-        beginTest ("Parts and tone slots are saved and loaded");
+        beginTest ("Tabs and tone slots are saved and loaded");
         {
             Session s;
-            s.leadTrack = 2;
-            s.backingTrack = 4;
-            s.backingActive = true;
-            s.leadPreset = 1;
-            s.backingPreset = 3;
+            s.tab().path = "C:/a.gp";
+            s.tab().track = 2;
+            s.tab().preset = 1;
+            const auto second = s.addTab();
+            s.tabs[(size_t) second].path = "C:/a.gp";
+            s.tabs[(size_t) second].track = 4;
+            s.tabs[(size_t) second].preset = 3;
+            s.tabs[(size_t) second].name = "Rhythm";
+            s.activeTab = second;
             s.toneSlots[0].tonePresetId = "nam";
             s.toneSlots[0].namModelPath = "C:/amp.nam";
             s.toneSlots[0].inputGainDb = -3.5;
@@ -68,24 +72,61 @@ public:
             s.toneSlots[2].pluginState = "AAAA";
 
             const auto loaded = Session::fromVar (juce::JSON::parse (juce::JSON::toString (s.toVar())));
-            expectEquals (loaded.leadTrack, 2);
-            expectEquals (loaded.backingTrack, 4);
-            expect (loaded.backingActive);
-            expectEquals (loaded.leadPreset, 1);
-            expectEquals (loaded.backingPreset, 3);
+            expectEquals ((int) loaded.tabs.size(), 2);
+            expectEquals (loaded.tabs[0].track, 2);
+            expectEquals (loaded.tabs[1].track, 4);
+            expectEquals (loaded.activeTab, 1);
+            expectEquals (loaded.tabs[0].preset, 1);
+            expectEquals (loaded.tabs[1].preset, 3);
+            expectEquals (loaded.tabs[1].name, juce::String ("Rhythm"));
             expectEquals (loaded.toneSlots[0].namModelPath, juce::String ("C:/amp.nam"));
             expectEquals (loaded.toneSlots[0].inputGainDb, -3.5);
             expect (loaded.toneSlots[1].isEmpty());
             expectEquals (loaded.toneSlots[2].pluginState, juce::String ("AAAA"));
         }
 
-        beginTest ("Old files: parts are not decided yet");
+        beginTest ("Old files: lead and backing become tabs 1 and 2");
         {
-            const auto old = Session::fromVar (juce::JSON::parse (R"({ "score": { "path": "a.gp", "track_index": 1 } })"));
-            expectEquals (old.leadTrack, -1);
-            expectEquals (old.backingTrack, -1);
-            expect (! old.backingActive);
-            expect (old.toneSlots[0].isEmpty());
+            const auto none = Session::fromVar (juce::JSON::parse (R"({ "score": { "path": "a.gp", "track_index": 1 } })"));
+            expectEquals ((int) none.tabs.size(), 1);   // まだ決めていない: タブ 1 つ (トラックはこれから決める)
+            expectEquals (none.tabs[0].track, -1);
+            expectEquals (none.scorePath(), juce::String ("a.gp"));
+            expect (none.toneSlots[0].isEmpty());
+
+            const auto both = Session::fromVar (juce::JSON::parse (
+                R"({ "score": { "path": "a.gp", "lead_track": 1, "backing_track": 3, "active": "backing",
+                                "lead_preset": 2, "lead_name": "Solo" } })"));
+            expectEquals ((int) both.tabs.size(), 2);
+            expectEquals (both.tabs[0].track, 1);
+            expectEquals (both.tabs[1].track, 3);
+            expectEquals (both.tabs[1].path, juce::String ("a.gp"));
+            expectEquals (both.tabs[0].preset, 2);
+            expectEquals (both.tabs[0].name, juce::String ("Solo"));
+            expectEquals (both.activeTab, 1);
+
+            const auto backingOnly = Session::fromVar (juce::JSON::parse (
+                R"({ "score": { "path": "a.gp", "lead_track": -1, "backing_track": 0 } })"));
+            expectEquals ((int) backingOnly.tabs.size(), 1);
+            expectEquals (backingOnly.tabs[0].track, 0);
+        }
+
+        beginTest ("Tabs: add, move, remove");
+        {
+            Session s;
+            s.tab().name = "A";
+            s.tabs[(size_t) s.addTab()].name = "B";
+            s.tabs[(size_t) s.addTab()].name = "C";
+            s.activeTab = 1;   // B
+            s.moveTab (0, 2);  // B, C, A
+            expectEquals (s.tabs[0].name, juce::String ("B"));
+            expectEquals (s.tab().name, juce::String ("B"));   // 今のタブは同じタブのまま
+            s.removeTab (0);   // C, A
+            expectEquals ((int) s.tabs.size(), 2);
+            expectEquals (s.activeTab, 0);
+            s.removeTab (1);
+            s.removeTab (0);   // 最後の 1 つは空のタブになる
+            expectEquals ((int) s.tabs.size(), 1);
+            expect (! s.tab().hasFile() && s.tab().name.isEmpty());
         }
 
         beginTest ("Mixer mutes are saved and loaded (tab sound starts muted)");
@@ -93,21 +134,21 @@ public:
             Session s;
             s.mixSource = 0.7;
             s.muteSource = true;
-            s.muteLeadTab = false;
-            s.muteBackingTab = true;
+            s.tab().midiMuted = false;
+            s.tabs[(size_t) s.addTab()].midiMuted = true;
 
             const auto loaded = Session::fromVar (juce::JSON::parse (juce::JSON::toString (s.toVar())));
             expectEquals (loaded.mixSource, 0.7);
             expect (loaded.muteSource);
             expect (! loaded.muteGuitar);
-            expect (! loaded.muteLeadTab);
-            expect (loaded.muteBackingTab);
+            expect (! loaded.tabs[0].midiMuted);
+            expect (loaded.tabs[1].midiMuted);
 
             const auto old = Session::fromVar (juce::JSON::parse (R"({ "mixer": { "source": 0.5 } })"));
             expect (! old.muteSource && ! old.muteGuitar);
-            expect (old.muteLeadTab && old.muteBackingTab);   // タブ譜の音は、はじめはミュート
+            expect (old.tabs[0].midiMuted);   // タブ譜の音は、はじめはミュート
 
-            expect (Session().muteLeadTab && Session().muteBackingTab);   // 新しいセッションも
+            expect (Session().tab().midiMuted);   // 新しいセッションも
         }
     }
 };

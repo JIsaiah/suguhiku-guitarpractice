@@ -234,6 +234,11 @@
       e.preventDefault();
       send("key", { key: e.code });
     }
+    // Shift+Tab: タブ譜のタブを切り替える (アプリに渡す。ページの中でフォーカスを動かさない)
+    if (e.code === "Tab" && e.shiftKey) {
+      e.preventDefault();
+      send("key", { key: "ShiftTab" });
+    }
   });
 
   // ラジアルメニュー (アプリ側) の操作で、右クリックのメニューが出ないようにする
