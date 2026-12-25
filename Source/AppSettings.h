@@ -73,6 +73,9 @@ public:
     // タブ譜の小節を同じ幅で並べるか (練習画面のトグル)
     bool getScoreEqualBars() const noexcept { return scoreEqualBars; }
     void setScoreEqualBars (bool equal);
+    // 小節を同じ幅にしたときの 1 段の小節の数 (0 = 枠の幅に合わせて自動。2〜6 = その数)
+    int getScoreBarsPerRow() const noexcept { return scoreBarsPerRow; }
+    void setScoreBarsPerRow (int bars);
 
     // 練習画面の音源 (動画) のカードをたたんでいるか (カードの右上のボタン)
     bool getVideoCardCollapsed() const;
@@ -109,5 +112,6 @@ private:
     WheelSteps wheel;
     int sidePanelWidth = 400;
     bool scoreEqualBars = false;
+    int scoreBarsPerRow = 0;
     int libraryTab = 0;
 };

@@ -112,16 +112,21 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
         addChildComponent (b);
     }
 
-    // 曲名の右に「—  アーティスト名」(アーティストが空なら出さない)
-    artistLabel.setText (session.artist.isEmpty() ? juce::String() : "—  "_jp + session.artist, juce::dontSendNotification);
-    artistLabel.setFont (juce::FontOptions (DesignTokens::FontSize::title));
-    artistLabel.setInterceptsMouseClicks (false, false);
+    // 曲名の右に「—」とアーティスト名 (アーティストが空なら出さない)。
+    // 「—」の左右の間隔をそろえるため、「—」は別のラベルにし、文字の形 (インク) の端で位置を決める (resized)
+    artistDashLabel.setText (session.artist.isEmpty() ? juce::String() : juce::String ("—"_jp), juce::dontSendNotification);
+    artistLabel.setText (session.artist, juce::dontSendNotification);
+    for (auto* label : { &artistDashLabel, &artistLabel })
+    {
+        label->setFont (juce::FontOptions (DesignTokens::FontSize::title));
+        label->setBorderSize ({});
+        label->setInterceptsMouseClicks (false, false);
+    }
 
     //==== 左: タブ譜 ====
     positionLabel.setFont (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold));
     positionLabel.setJustificationType (juce::Justification::centredRight);
-    scoreRemoveButton.setButtonText ("タブ譜を外す"_jp);
-    scoreRemoveButton.onClick = [this] { removeScore(); };
+    // 「タブ譜を外す」は、リード・バッキングの右クリックのメニューに入れた (作者の指示 2026-12-25。前はタブ譜の上のボタン)
     // 入れ替えと「タブ譜を選択」は、右の音源のカードの見出しの隣のアイコン (作者の指示 2026-12-16)
     scoreChooseButton.setTooltip ("タブ譜を選択 (Guitar Pro、PDF、MusicXML)"_jp);
     scoreChooseButton.onClick = [this] { chooseScoreFile(); };
@@ -136,16 +141,28 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     // 小節を同じ幅で並べる (アプリ全体の好みとして保存する)
     equalBarsButton.setButtonText ("小節を同じ幅に"_jp);
-    equalBarsButton.setTooltip ("タブ譜の小節を、音符の数に関係なく同じ幅で並べます"_jp);
+    equalBarsButton.setTooltip ("タブ譜の小節を、音符の数に関係なく同じ幅で並べます (右クリックで 1 段の小節の数を選べます)"_jp);
     equalBarsButton.setToggleState (settings.getScoreEqualBars(), juce::dontSendNotification);
-    equalBarsButton.onClick = [this]
+    equalBarsButton.onClick = [this] { setEqualBars (! settings.getScoreEqualBars(), settings.getScoreBarsPerRow()); };
+    // 右クリック: ボタンの下に小さいメニューを出し、1 段に並べる小節の数 (2〜6) を選ぶ (作者の指示)。
+    // 数を選んだら「小節を同じ幅に」もオンにする
+    equalBarsButton.onRightClick = [this]
     {
-        const auto equal = ! settings.getScoreEqualBars();
-        settings.setScoreEqualBars (equal);
-        equalBarsButton.setToggleState (equal, juce::dontSendNotification);
-        scoreViewer.setEqualBarWidths (equal);
+        const auto current = settings.getScoreBarsPerRow();
+        juce::PopupMenu menu;
+        menu.addItem (1, "自動 (枠の幅に合わせる)"_jp, true, current == 0);
+        menu.addSeparator();
+        for (int bars = 2; bars <= 6; ++bars)
+            menu.addItem (bars, juce::String (bars) + " 小節"_jp, true, current == bars);
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&equalBarsButton),
+                            [safe = juce::Component::SafePointer (this)] (int result)
+        {
+            if (safe != nullptr && result != 0)
+                safe->setEqualBars (true, result == 1 ? 0 : result);
+        });
     };
-    scoreViewer.setEqualBarWidths (settings.getScoreEqualBars());
+    scoreViewer.setEqualBarWidths (settings.getScoreEqualBars(), settings.getScoreBarsPerRow());
 
     // タブ譜の小節をクリックしたら、その小節の頭から再生する
     scoreViewer.onBarClicked = [this] (double barStartBeats) { seekToBar (barStartBeats); };
@@ -656,9 +673,9 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     };
 
     for (auto* c : std::initializer_list<juce::Component*> {
-             &backButton, &saveButton, &settingsButton, &titleLabel, &artistLabel, &statusLabel,
+             &backButton, &saveButton, &settingsButton, &titleLabel, &artistDashLabel, &artistLabel, &statusLabel,
              &leadButton, &backingButton,
-             &positionLabel, &scoreChooseButton, &scoreRemoveButton, &swapButton, &scoreView, &timeline,
+             &positionLabel, &scoreChooseButton, &swapButton, &scoreView, &timeline,
              &splitter, &sidePanelButton,
              &sourceHeading, &toneHeading, &mixerHeading, &offsetHeading,
              &videoView, &sourceInfoLabel, &sourceRemoveButton, &chooseFileButton, &pasteUrlButton,
@@ -1450,6 +1467,8 @@ void SessionScreen::showPartMenu (bool backing)
     menu.addItem (1, "名前を変更"_jp);
     menu.addItem (2, "トラックを選ぶ"_jp);
     menu.addItem (3, "タブ譜を選び直す… (Guitar Pro・PDF)"_jp);   // PDF にも入れ替えられる (作者の指示)
+    menu.addSeparator();
+    menu.addItem (4, "タブ譜を外す"_jp);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (backing ? &backingButton : &leadButton),
                         [safe = juce::Component::SafePointer (this), backing] (int result)
     {
@@ -1461,6 +1480,8 @@ void SessionScreen::showPartMenu (bool backing)
             safe->chooseParts (false);
         if (result == 3)
             safe->chooseScoreFile();
+        if (result == 4)
+            safe->removeScore();
     });
 }
 
@@ -1516,6 +1537,8 @@ void SessionScreen::showPdfPartMenu (bool backing)
     {
         menu.addItem (1, "リードのタブ譜を選び直す… (PDF・Guitar Pro)"_jp);
     }
+    menu.addSeparator();
+    menu.addItem (3, "タブ譜を外す"_jp);   // PDF をすべて外す (リード・バッキングとも)
 
     menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
                         [safe = juce::Component::SafePointer (this), backing] (int result)
@@ -1528,6 +1551,9 @@ void SessionScreen::showPdfPartMenu (bool backing)
 
         if (result == 1)
             safe->choosePdfPart (backing);
+
+        if (result == 3)
+            safe->removeScore();
 
         if (result == 2)
         {
@@ -1562,7 +1588,6 @@ void SessionScreen::removeScore()
 void SessionScreen::updateScoreUi()
 {
     const juce::File file (session.scorePath);
-    scoreRemoveButton.setEnabled (session.scorePath.isNotEmpty());
     updatePdfUi();
 
     if (session.scorePath.isNotEmpty() && ! file.existsAsFile())
@@ -1588,7 +1613,7 @@ void SessionScreen::updatePdfUi()
     equalBarsButton.setVisible (hasScore && ! pdf);
     // タブ譜が無いときは、タブ譜のためのボタンを出さない (作者の指示: 今のセッションと関係ないボタンは隠す)。
     // タブ譜を読み込んだら出す
-    for (auto* b : std::initializer_list<juce::Component*> { &leadButton, &backingButton, &scoreStartButton, &scoreRemoveButton })
+    for (auto* b : std::initializer_list<juce::Component*> { &leadButton, &backingButton, &scoreStartButton })
         b->setVisible (hasScore);
 
     if (pdf)
@@ -2499,23 +2524,13 @@ void SessionScreen::checkSongEnd (bool playing, double position, double length)
 
 void SessionScreen::updatePlayButton()
 {
-    // カウントダウン中は残りの秒数を出す (押すと中止)
-    if (countdown.isCountingDown())
+    // カウントダウンの秒数はボタンには出さない (作者の指示。数字はタブ譜・動画の上に大きく出ている)。
+    // カウントダウン中は、もう始まったものとして一時停止のアイコンにする (押すと中止)
+    const auto running = isTransportPlaying() || countdown.isCountingDown();
+    for (auto* b : { &playButton, &collapsedPlayButton })
     {
-        const auto text = juce::String (countdown.getDisplayNumber (juce::Time::getMillisecondCounterHiRes())) + "…"_jp;
-        for (auto* b : { &playButton, &collapsedPlayButton })
-        {
-            b->setIcon (nullptr);
-            b->setButtonText (text);
-        }
-    }
-    else
-    {
-        for (auto* b : { &playButton, &collapsedPlayButton })
-        {
-            b->setIcon (isTransportPlaying() ? Icons::pause : Icons::play);
-            b->setButtonText ({});
-        }
+        b->setIcon (running ? Icons::pause : Icons::play);
+        b->setButtonText ({});
     }
 }
 
@@ -3147,7 +3162,7 @@ void SessionScreen::applyToneChanges (double position, bool playing)
     updatePresetButtons();
     if (! wasDirty)
         markSaved();
-    setStatus ("音色をプリセット "_jp + juce::String (preset) + " に切り替えました ("_jp + formatTime (position) + ")"_jp);
+    // 右上の文字には出さない (作者の指示。再生中に毎回出てうるさいため。切り替えはプリセットのボタンの色で分かる)
 }
 
 void SessionScreen::updateSourceRangeButtons()
@@ -3205,6 +3220,14 @@ void SessionScreen::setScoreStartHere()
     setStatus ("タブ譜を "_jp + formatTime (session.scoreStartMs / 1000.0) + " から流します"_jp);
     updateScoreStartButton();
     updateMetronomeStart();   // タブ譜モードでは、メトロノームの起点も変わる
+}
+
+void SessionScreen::setEqualBars (bool equal, int barsPerRow)
+{
+    settings.setScoreEqualBars (equal);
+    settings.setScoreBarsPerRow (barsPerRow);
+    equalBarsButton.setToggleState (equal, juce::dontSendNotification);
+    scoreViewer.setEqualBarWidths (equal, settings.getScoreBarsPerRow());
 }
 
 void SessionScreen::clearScoreStart()
@@ -4648,17 +4671,20 @@ void SessionScreen::applyAppSettings()
     offsetControl.setStep (steps.offsetMs);
     scoreOffsetControl.setStep (steps.offsetMs);
 
-    sidePanelButton.setButtonText (sidePanelVisible ? ">" : "<");
+    // たたむボタンは「▶」(作者の指示 2026-12-25。下の帯をたたむ ▶ と同じ形)。出すボタンは「<」のまま
+    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("<"));
 }
 
 void SessionScreen::lookAndFeelChanged()
 {
     // テーマが変わったら、補助の文字の色を取り直し、タブ譜の色も合わせる
-    for (auto* label : { &statusLabel, &sourceInfoLabel, &artistLabel })
+    for (auto* label : { &statusLabel, &sourceInfoLabel, &artistDashLabel, &artistLabel })
         label->setColour (juce::Label::textColourId, findColour (ThemeColourIds::textMuted));
 
     scoreViewer.setColours (theme.getPalette());
     applyVideoBackground();
+    if (isShowing())
+        placeWebViews();   // 動画の角の外の色 (カードの色) も、新しいテーマに合わせる
     repaint();
 }
 
@@ -4673,7 +4699,7 @@ void SessionScreen::toggleSidePanel()
 {
     sidePanelVisible = ! sidePanelVisible;
     settings.setSidePanelVisible (sidePanelVisible);
-    sidePanelButton.setButtonText (sidePanelVisible ? ">" : "<");
+    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("<"));
     resized();
 }
 
@@ -4750,6 +4776,11 @@ void SessionScreen::placeWebViews()
     else
         youtube.hide();
     youtube.setPanelButtonShown (videoFillsWidth());
+    // 右のパネルの音源のカードに出すときは、角をほかの枠と同じに丸くする (PlaceholderView と同じ 8px・同じ色の線)
+    if (swapped)
+        youtube.setCorners (0.0f, {}, {});
+    else
+        youtube.setCorners (8.0f, findColour (ThemeColourIds::panel), findColour (ThemeColourIds::border));
 
     if (session.scorePath.isNotEmpty() && currentScoreFile().existsAsFile() && canShow && scoreTargetVisible)
         scoreViewer.placeOver (scoreTarget);
@@ -4812,15 +4843,58 @@ void SessionScreen::resized()
             glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
             return (int) std::ceil (glyphs.getBoundingBox (0, -1, true).getWidth()) + 12;   // ラベルの左右の余白
         };
+        // 文字の形 (インク) の左右の端。ラベルの左端からの位置 (左の余白を含む)
+        const auto inkRange = [] (juce::Label& label)
+        {
+            juce::GlyphArrangement glyphs;
+            glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
+            const auto box = glyphs.getBoundingBox (0, -1, false);
+            const auto left = (float) label.getBorderSize().getLeft();
+            return juce::Range<float> (left + box.getX(), left + box.getRight());
+        };
         const auto half = top.getWidth() / 2;
         titleLabel.setBounds (top.removeFromLeft (juce::jmin (half, textWidth (titleLabel))));
-        top.removeFromLeft (8);
-        artistLabel.setBounds (top.removeFromLeft (artistLabel.getText().isEmpty() ? 0 : juce::jmin (top.getWidth() / 2, textWidth (artistLabel))));
+
+        // 「—」の左右の間隔を同じにする (作者の指示): 曲名の文字の右端 → 間隔 → 「—」→ 間隔 → アーティスト名
+        if (artistLabel.getText().isNotEmpty())
+        {
+            constexpr float gap = 10.0f;
+            const auto titleRight = (float) titleLabel.getX()
+                                  + juce::jmin ((float) titleLabel.getWidth(), inkRange (titleLabel).getEnd());
+            const auto dash = inkRange (artistDashLabel);
+            const auto dashX = juce::roundToInt (titleRight + gap - dash.getStart());
+            artistDashLabel.setBounds (dashX, top.getY(), (int) std::ceil (dash.getEnd()) + 2, top.getHeight());
+
+            const auto artistX = juce::roundToInt ((float) dashX + dash.getEnd() + gap - inkRange (artistLabel).getStart());
+            top.removeFromLeft (juce::jmax (0, artistX - top.getX()));
+            artistLabel.setBounds (top.removeFromLeft (juce::jmin (top.getWidth() / 2, textWidth (artistLabel))));
+        }
+        else
+        {
+            artistDashLabel.setBounds ({});
+            artistLabel.setBounds ({});
+        }
         top.removeFromLeft (12);
         statusLabel.setBounds (top);
     }
 
     area.removeFromTop (12);
+
+    // 右のパネルを隠しているとき (動画を左右いっぱいにしているときを除く): 左の大きな枠・再生バー・下の帯の左右を
+    // 同じ余白 (hiddenPanelMargin) にそろえる。右の余白には「<」を置く (下の「右のパネルと境目」)。
+    // 12 はウィンドウのまわりの余白 (getLocalBounds().reduced (12)) で、もう引いてある
+    if (! sidePanelVisible && ! videoFillsWidth())
+    {
+        area.removeFromLeft (hiddenPanelMargin - 12);
+        area.removeFromRight (hiddenPanelMargin - 12);
+    }
+
+    // 右のパネルを出しているとき: 右のパネルのスクロールバーの列 (scrollReserve) は、ウィンドウの右の余白の中に置く。
+    // そのぶん左も同じだけあけ、左の大きな枠の左端・右のパネルのカードの右端・下の帯の左右を、
+    // ウィンドウの端から同じ間隔にそろえる (作者の指示 2026-12-25)
+    const int scrollReserve = sideScroll.getScrollBarThickness() + 2;
+    if (sidePanelVisible)
+        area.reduce (scrollReserve, 0);
 
     //==== 下部: 「再生／速度／メトロノーム／ループ」のグループ。それぞれ上に見出し、間に区切り線 ====
     // 作者のレイアウト: 左から「速度 | ループ | メトロノーム | 再生」。
@@ -4992,6 +5066,14 @@ void SessionScreen::resized()
         sidePanelButton.setVisible (true);
         splitter.setBounds (bar);
         sidePanelButton.setBounds (bar.withSizeKeepingCentre (24, 64));
+        // 境目の線は、ボタンの上下 12px をあけて描く (作者の指示 2026-12-25)
+        constexpr int buttonGapY = 12;
+        const auto buttonY = sidePanelButton.getY() - bar.getY();
+        splitter.setGap ({ buttonY - buttonGapY, buttonY + sidePanelButton.getHeight() + buttonGapY });
+
+        // スクロールバーの列 (scrollReserve) は、出ていないときも、カードの右 (ウィンドウの右の余白の中) に取ってある
+        // (作者の指示 2026-12-25)。前は、スクロールバーが出たときだけ下のカードが狭くなり、上の音源のカードと右端がずれていた。
+        // 音源のカード・スクロールするカード・下の再生のボタンは、どれも right の幅
 
         // height は中身の高さ。カードの内側の余白 (上下 8 ずつ) を足して切り取る
         const auto card = [this, &right] (int height)
@@ -5079,7 +5161,7 @@ void SessionScreen::resized()
                 c->setVisible (false);
 
         //==== ここから下はスクロールする部分: 音色、(TONE3000)、ミキサー、テンポ ====
-        sideScroll.setBounds (right);
+        sideScroll.setBounds (right.withTrimmedRight (-scrollReserve));   // スクロールバーは右の余白の中の列に出す
         pluginCard.setVisible (showPlugin);
 
         // 幅 width で並べ、全体の高さを返す (sideContent の中の座標)
@@ -5201,18 +5283,11 @@ void SessionScreen::resized()
             return column.getY() - 8;   // 最後のカードの下の間は数えない
         };
 
-        // まず全体の幅で並べ、縦に収まらなければ、スクロールバーの分だけ狭くして並べ直す
-        auto contentWidth = right.getWidth();
-        auto contentHeight = layoutColumn (contentWidth);
-        if (contentHeight > right.getHeight())
-        {
-            contentWidth -= sideScroll.getScrollBarThickness() + 2;
-            contentHeight = layoutColumn (contentWidth);
-        }
+        // スクロールバーの列 (scrollReserve) は right の外 (右) にあるので、中身は right の幅で並べる
+        const auto contentWidth = right.getWidth();
+        const auto contentHeight = layoutColumn (contentWidth);
 
-        // 「◀」(下の帯を出す) の右端をカードにそろえる (スクロールバーの列にはみ出さない。作者の指示)。
-        // スクロールバーが無いとき (音源のカードをたたんだときなど) はボタンが広がるが、◀ は
-        // スクロールバーがあるときと同じ位置に描く (広がった分を、文字の右の余白にする)
+        // 「◀」(下の帯を出す) の右端をカードにそろえる (スクロールバーの列にはみ出さない。作者の指示)
         if (showExpandButton)
         {
             bottomExpandButton.setBounds (bottomExpandButton.getBounds().withWidth (contentWidth));
@@ -5233,8 +5308,8 @@ void SessionScreen::resized()
                 x += w + (float) buttonGap;
                 ++i;
             }
-            const auto narrowWidth = right.getWidth() - sideScroll.getScrollBarThickness() - 2;
-            bottomExpandButton.getProperties().set ("textRightInset", contentWidth - narrowWidth);
+            // スクロールバーの列はいつも取っておくので、幅はいつも同じ。◀ は文字の右の余白なしで描く
+            bottomExpandButton.getProperties().set ("textRightInset", 0);
             bottomExpandButton.repaint();
         }
 
@@ -5258,13 +5333,14 @@ void SessionScreen::resized()
     }
     else
     {
+        // 左右の余白は上でそろえてある (hiddenPanelMargin)。「<」は右の余白の真ん中
         sidePanelButton.setVisible (true);
-        sidePanelButton.setBounds (area.removeFromRight (24).withSizeKeepingCentre (24, 64));
-        area.removeFromRight (6);
+        const juce::Rectangle<int> rightMargin (getWidth() - hiddenPanelMargin, area.getY(), hiddenPanelMargin, area.getHeight());
+        sidePanelButton.setBounds (rightMargin.withSizeKeepingCentre (24, 64));
     }
 
     //==== 左: タブ譜の見出し、タブ譜、再生位置バー ====
-    // 右寄せで「ここから流す・小節を同じ幅に・タブ譜を外す」。左はリード・バッキング
+    // 右寄せで「ここから流す・小節を同じ幅に」(「タブ譜を外す」はリード・バッキングの右クリック)。左はリード・バッキング
     // (作者のレイアウトの左の「リード」「バッキング」は、タブ譜の切り替えを作るときに置く)
     // タブ譜が無いときは、見出しのボタンが全部隠れていて行が空く。その行を取らず、左の大きな枠 (入れ替え中の動画・
     // 「＋ タブ譜を選択」) の上端を、右のパネルの上端にそろえる (作者の指示 2026-12-16)
@@ -5292,7 +5368,6 @@ void SessionScreen::resized()
             c.setBounds (scoreHeader.removeFromRight (width).reduced (0, 2));
             scoreHeader.removeFromRight (6);
         };
-        placeRight (scoreRemoveButton, pdf ? 96 : 110);
         // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
         placeRight (equalBarsButton, 120);
         placeRight (scoreStartButton, pdf ? 140 : 120);   // 「ここから流す」(PDF は「スクロール開始位置」。作者のレイアウト)

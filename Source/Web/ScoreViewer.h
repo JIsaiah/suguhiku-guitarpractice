@@ -30,7 +30,8 @@ public:
     // 再生位置。rate と playing も送り、ページの中で次の報告までの間を補って、針をなめらかに動かす
     void setPosition (double seconds, double bpm, double offsetSeconds, double rate, bool playing);
     void setColours (const Palette& palette);
-    void setEqualBarWidths (bool equal);   // 小節を同じ幅で並べる
+    // 小節を同じ幅で並べる。barsPerRow は 1 段の小節の数 (0 = 枠の幅に合わせて自動)
+    void setEqualBarWidths (bool equal, int barsPerRow = 0);
 
     // 表示するトラックを変える (リード・バッキングの切り替え)。ファイルは読み直さない
     void showTrack (int trackIndex);

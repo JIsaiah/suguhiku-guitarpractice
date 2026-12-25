@@ -360,16 +360,16 @@ private:
     IconButton saveButton { Icons::save };     // 保存 (アイコン。作者の指示。未保存の変更があると右上に印)
     IconButton settingsButton { Icons::settings };   // 設定 (歯車の正方形のボタン。一覧画面と同じ。作者の指示)
     juce::Label titleLabel, statusLabel;
-    juce::Label artistLabel;   // 曲名の右に「—  アーティスト名」(作者のレイアウト)
+    // 曲名の右に「—」とアーティスト名 (作者のレイアウト)。「—」は別のラベルにして、左右の間隔を同じにする
+    juce::Label artistDashLabel, artistLabel;
 
     // 左: タブ譜と再生位置
     juce::Label positionLabel;
-    juce::TextButton scoreRemoveButton;
     // 右のパネルの音源のカードの見出しの隣 (作者の指示 2026-12-16)。
     // 入れ替え (switch-arrows) はいつも、タブ譜を選ぶ (+) はカードがタブ譜を出しているとき (入れ替え中) だけ
     IconButton swapButton { Icons::switchArrows };
     IconButton scoreChooseButton { Icons::plus };
-    juce::TextButton equalBarsButton;   // 小節を同じ幅で並べる
+    RightClickableButton equalBarsButton;   // 小節を同じ幅で並べる。右クリックで 1 段の小節の数を選ぶ
     ScoreView scoreView;
     juce::TextButton emptyFileButton, emptyUrlButton;   // 音源もタブ譜も無いときの、真ん中の選ぶボタン
     // 「＋ タブ譜を選択」: 左の大きな枠がタブ譜で、タブ譜が無いときに真ん中に出す (音源も無いときは 3 つ並べる)
@@ -446,6 +446,9 @@ private:
     SectionHeading playHeading { "再生"_jp }, speedHeading { "速度"_jp },
                    metronomeHeading { "メトロノーム"_jp }, loopHeading { "ループ"_jp };
     std::vector<juce::Rectangle<int>> bottomDividers;   // グループの区切り線・段の間の線 (paint で描く)
+    // 右のパネルを隠したときの、ウィンドウの左右の余白 (左の大きな枠・再生バー・下の帯をそろえる)。
+    // 右の余白の真ん中に、右のパネルを出す「<」を置く (作者の指示 2026-12-25)
+    static constexpr int hiddenPanelMargin = 40;
     int bottomBarHeight = 84;          // 1段なら 84。狭いウィンドウでは2段にして高くする (作者の指示)
     bool bottomTwoRows = false;
     // 再生の操作は、作者が置いたアイコンで描く (Icons)
@@ -530,6 +533,8 @@ private:
     RightClickableButton scoreStartButton;
     void setScoreStartHere();
     void clearScoreStart();
+    // 「小節を同じ幅に」の入・切と 1 段の小節の数 (0 = 自動) を決め、覚えてタブ譜に送る
+    void setEqualBars (bool equal, int barsPerRow);
     void updateScoreStartButton();                // ボタンの文字・押せるか (タイマーから)
     double sentMetronomeOffset = -1.0e9;
     void logMetronomeState (const juce::String& event);   // 動作ログに、メトロノームの状態を書く

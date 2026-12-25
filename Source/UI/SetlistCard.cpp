@@ -208,7 +208,10 @@ void SetlistCard::paint (juce::Graphics& g)
     g.fillRect (row.getX() + 24, row.getY(), row.getWidth() - 48, 1);
 
     row = row.reduced (SetlistEntryList::contentInset, 0);
-    g.setColour (adding ? findColour (ThemeColourIds::accent) : findColour (juce::Label::textColourId));
+    // 文字は薄い色 (作者の指示 2026-12-25: 曲の行より目立たないように)。マウスを乗せたらふつうの色、追加中はアクセント
+    g.setColour (adding   ? findColour (ThemeColourIds::accent)
+               : addHover ? findColour (juce::Label::textColourId)
+                          : findColour (ThemeColourIds::textMuted));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText ("+", row.removeFromLeft (SetlistEntryList::numberWidth), juce::Justification::centredLeft);
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));

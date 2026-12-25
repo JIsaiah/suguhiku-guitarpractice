@@ -151,6 +151,22 @@ void YouTubePlayer::setPanelButtonShown (bool shown)
         send (makeCommand ("panelButton", { { "shown", shown } }));
 }
 
+void YouTubePlayer::setCorners (float radius, juce::Colour outside, juce::Colour border)
+{
+    const Corners next { radius, outside, border };
+    if (next == corners)
+        return;   // 画面を並べ直すたびに呼ばれるので、変わったときだけ送る
+    corners = next;
+    sendCorners();
+}
+
+void YouTubePlayer::sendCorners()
+{
+    send (makeCommand ("corners", { { "radius", corners.radius },
+                                    { "outside", "#" + corners.outside.toDisplayString (false) },
+                                    { "border", "#" + corners.border.toDisplayString (false) } }));
+}
+
 void YouTubePlayer::setBackground (juce::Colour colour, juce::Colour text)
 {
     background = std::make_pair (colour, text);
@@ -180,6 +196,8 @@ void YouTubePlayer::handleEvent (const juce::var& event)
             setBackground (background->first, background->second);
         if (panelButtonShown)
             send (makeCommand ("panelButton", { { "shown", true } }));
+        if (corners.radius > 0.0f)
+            sendCorners();
         return;
     }
 

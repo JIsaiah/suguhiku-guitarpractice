@@ -31,9 +31,11 @@
                                        border: 0 solid transparent; border-left-width: 8px;
                                        border-radius: 11px 3px 3px 11px / 3px; }
   #scroller.wide::-webkit-scrollbar-thumb { border-left-width: 0; border-radius: 7px; }
-  #scroller.scrolling::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-border) 75%, transparent); }
+  /* 色は background-color で変える。background (まとめて書く形) だと background-clip も border-box に戻り、
+     左の透明な枠まで塗られて、ふだんのつまみが 14px の丸と四角の変な形になっていた (作者の報告) */
+  #scroller.scrolling::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--color-border) 75%, transparent); }
   #scroller.scrolling::-webkit-scrollbar-thumb:hover,
-  #scroller.scrolling::-webkit-scrollbar-thumb:active { background: color-mix(in srgb, var(--color-text-muted) 75%, transparent); }
+  #scroller.scrolling::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--color-text-muted) 75%, transparent); }
   #scroller::-webkit-scrollbar-button { display: none; height: 0; }
   #scroller.frozen #score { pointer-events: none; }
   #score { position: relative; }
@@ -159,6 +161,10 @@
                 enableCursor: false, enableAnimatedBeatCursor: false, enableUserInteraction: false },
       display: { staveProfile: "tab", scale: 1.0, resources: colourResources() }
     });
+    // 1段目の小節の左に出るトラック名 (s.guit・ovd.guit など) を出さない (作者の指示 2026-12-25)。
+    // 名前の分だけ1段目の小節が右にずれ、ほかの段と小節の位置がそろわなかったため。
+    // 楽譜を読み込む前に設定するので、updateSettings は要らない
+    api.settings.notation.elements.set(alphaTab.NotationElement.TrackNames, false);
 
     api.scoreLoaded.on(function (s) {
       score = s;
@@ -226,8 +232,12 @@
   //   入: すべての小節を同じ比率 (displayScale = 1) にし、1段に並べる小節の数を固定する (UseModelLayout)
   let equalBars = false;
   let layoutPerRow = 0;   // 今の1段の小節の数 (同じ幅のとき。幅が変わって数が変わったら描き直す)
-  // 1小節 300px くらいを目安に (狭いと、音符の多い小節で数字が重なる)
-  function barsPerRow() { return Math.max(2, Math.min(6, Math.floor(scroller.clientWidth / 300))); }
+  let fixedPerRow = 0;    // 作者が選んだ1段の小節の数 (2〜6。0 = 枠の幅に合わせて自動)
+  // 自動のときは 1小節 300px くらいを目安に (狭いと、音符の多い小節で数字が重なる)
+  function barsPerRow() {
+    if (fixedPerRow >= 2) return Math.min(6, fixedPerRow);
+    return Math.max(2, Math.min(6, Math.floor(scroller.clientWidth / 300)));
+  }
   function applyLayout() {
     if (!api) return;
     if (score && equalBars) {
@@ -314,6 +324,7 @@
         break;
       case "layout":
         equalBars = !!cmd.equalBars;
+        fixedPerRow = typeof cmd.barsPerRow === "number" ? cmd.barsPerRow : 0;
         applyLayout();
         if (api && score) api.render();
         break;

@@ -1042,11 +1042,30 @@ public:
 
     SplitterBar() { setMouseCursor (juce::MouseCursor::LeftRightResizeCursor); }
 
+    // 線を描かない縦の範囲 (この部品の中の y)。真ん中に重ねたボタン (右のパネルをたたむ ▶) の上下に余白をあける
+    // (作者の指示 2026-12-25)。空なら、上から下まで 1 本の線
+    void setGap (juce::Range<int> newGap)
+    {
+        if (newGap != gap)
+        {
+            gap = newGap;
+            repaint();
+        }
+    }
+
     void paint (juce::Graphics& g) override
     {
         const auto hot = isMouseOverOrDragging();
         g.setColour (hot ? findColour (ThemeColourIds::accent) : findColour (ThemeColourIds::border));
-        g.fillRoundedRectangle (getLocalBounds().toFloat().withSizeKeepingCentre (hot ? 3.0f : 2.0f, (float) getHeight()), 1.5f);
+        const auto line = getLocalBounds().toFloat().withSizeKeepingCentre (hot ? 3.0f : 2.0f, (float) getHeight());
+        if (gap.isEmpty())
+        {
+            g.fillRoundedRectangle (line, 1.5f);
+            return;
+        }
+        // ボタンの上と下の 2 本に分ける
+        g.fillRoundedRectangle (line.withBottom ((float) gap.getStart()), 1.5f);
+        g.fillRoundedRectangle (line.withTop ((float) gap.getEnd()), 1.5f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -1054,6 +1073,9 @@ public:
     void mouseDown (const juce::MouseEvent&) override  { if (onDragStart != nullptr) onDragStart (0); }
     void mouseDrag (const juce::MouseEvent& e) override { if (onDrag != nullptr) onDrag (e.getDistanceFromDragStartX()); }
     void mouseUp (const juce::MouseEvent&) override    { repaint(); }
+
+private:
+    juce::Range<int> gap;
 };
 
 // 小さな見出し (ミキサー、ずらし など)。何の部品かが分かるように

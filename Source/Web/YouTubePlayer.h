@@ -55,6 +55,9 @@ public:
     // 右のパネルを出す「<」を、動画の右端に重ねて出すか (右のパネルを隠して、動画を左右いっぱいに出しているとき)。
     // 押すと onShowPanel。変わったときだけ送り、ページを読み込み直したときにも送る
     void setPanelButtonShown (bool shown);
+    // 動画の枠の角を丸くする (右のパネルの音源のカードの中に出すとき。ほかの枠・カードと同じ形に。作者の指示 2026-12-25)。
+    // radius 0 で四角に戻す。outside は角の外の色 (カードの色)、border は枠の線の色
+    void setCorners (float radius, juce::Colour outside, juce::Colour border);
     void warmUp();   // 音を消して一瞬だけ再生して止め、動画の読み込みを済ませる (再生を始めたときの待ちを無くす)
 
     //==== 状態 ====
@@ -79,6 +82,9 @@ public:
 private:
     bool cursorHidden = false;
     bool panelButtonShown = false;
+    struct Corners { float radius = 0.0f; juce::Colour outside, border; bool operator== (const Corners&) const = default; };
+    Corners corners;   // setCorners で決めた形 (ページの読み込み終わりにも送り直す)
+    void sendCorners();
     std::optional<std::pair<juce::Colour, juce::Colour>> background;   // setBackground で決めた色 (まだなら、ページの CSS の色のまま)
     void handleEvent (const juce::var& event);
     void send (const juce::var& command);

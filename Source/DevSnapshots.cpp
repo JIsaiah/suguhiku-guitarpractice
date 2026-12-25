@@ -550,6 +550,14 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     appSettings.setBottomBarCollapsed (false);
                 }
 
+                // 右のパネルを隠したとき (左の大きな枠の左右の余白がそろうか。作者の指示 2026-12-25)
+                {
+                    appSettings.setSidePanelVisible (false);
+                    SessionScreen hiddenPanel (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    snap (hiddenPanel, 1280, 800, "practice_panel_hidden.png");
+                    appSettings.setSidePanelVisible (true);
+                }
+
                 // 設定の色の輪 (作者の指示: カラーホイール)
                 {
                     ColourWheel wheel (theme.getPalette().accent);

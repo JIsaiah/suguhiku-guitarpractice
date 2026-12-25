@@ -12,6 +12,7 @@ namespace
     constexpr const char* wheelOffsetKey = "wheelStepOffset";
     constexpr const char* sidePanelWidthKey = "sidePanelWidth";
     constexpr const char* scoreEqualBarsKey = "scoreEqualBars";
+    constexpr const char* scoreBarsPerRowKey = "scoreBarsPerRow";
     constexpr const char* libraryTabKey = "libraryTab";
     constexpr const char* guitarMasterKey = "guitarMasterPercent";
     constexpr const char* sessionFoldersKey = "sessionFolders";
@@ -33,6 +34,9 @@ AppSettings::AppSettings (juce::PropertiesFile& f)
     wheel.offsetMs = juce::jlimit (1, 500, file.getIntValue (wheelOffsetKey, 10));
     sidePanelWidth = juce::jlimit (minSidePanelWidth, maxSidePanelWidth, file.getIntValue (sidePanelWidthKey, 400));
     scoreEqualBars = file.getBoolValue (scoreEqualBarsKey, false);
+    scoreBarsPerRow = file.getIntValue (scoreBarsPerRowKey, 0);
+    if (scoreBarsPerRow != 0)
+        scoreBarsPerRow = juce::jlimit (2, 6, scoreBarsPerRow);
     libraryTab = juce::jlimit (0, 1, file.getIntValue (libraryTabKey, 0));
 }
 
@@ -90,6 +94,12 @@ void AppSettings::setScoreEqualBars (bool equal)
     // 練習画面のトグルで変えるだけなので、知らせは出さずに保存する
     scoreEqualBars = equal;
     file.setValue (scoreEqualBarsKey, equal);
+}
+
+void AppSettings::setScoreBarsPerRow (int bars)
+{
+    scoreBarsPerRow = bars == 0 ? 0 : juce::jlimit (2, 6, bars);
+    file.setValue (scoreBarsPerRowKey, scoreBarsPerRow);
 }
 
 void AppSettings::setSkipSeconds (int seconds)

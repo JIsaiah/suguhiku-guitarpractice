@@ -260,13 +260,13 @@ void ScoreViewer::setColours (const Palette& p)
                                     { "dimPdf", black } }));
 }
 
-void ScoreViewer::setEqualBarWidths (bool equal)
+void ScoreViewer::setEqualBarWidths (bool equal, int barsPerRow)
 {
     pending.erase (std::remove_if (pending.begin(), pending.end(),
                                    [] (const juce::var& c) { return c["type"] == "layout"; }),
                    pending.end());
 
-    send (makeCommand ("layout", { { "equalBars", equal } }));
+    send (makeCommand ("layout", { { "equalBars", equal }, { "barsPerRow", barsPerRow } }));
 }
 
 void ScoreViewer::setMidiTracks (const std::vector<MidiTrack>& midiTracks)

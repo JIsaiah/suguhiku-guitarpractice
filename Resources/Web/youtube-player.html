@@ -49,6 +49,12 @@
                  font-family: var(--font-ui); font-size: 14px; cursor: pointer; opacity: 0.35; transition: opacity 0.15s; }
   #panelButton:hover { opacity: 1; }
   #panelButton.shown { display: block; }
+  /* 角を丸くするとき (右のパネルの音源のカードの中。作者の指示 2026-12-25): body を丸く切り抜き、角の外は html の色
+     (カードの色) にする。body を position: relative にして、中の動画 (absolute) も一緒に切り抜く。
+     枠の線は、いちばん上に重ねた線だけの板 (#frame) で描く (クリックは下へ通す) */
+  body { position: relative; box-sizing: border-box; }
+  #frame { position: absolute; inset: 0; z-index: 150; display: none; box-sizing: border-box;
+           border: 1px solid transparent; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -56,6 +62,7 @@
 <div id="player"></div>
 <div id="shield"></div>
 <button id="panelButton" title="右のパネルを出す">&lt;</button>
+<div id="frame"></div>
 
 <div id="countdown"><div class="number"></div><div class="caption"></div><div class="hint">▶ をもう一度押すと、すぐに始めます</div></div>
 <script>
@@ -97,6 +104,19 @@
     }
   }
 
+  // 動画の枠の角 (corners 命令)。丸くしないときは、html も動画のまわりの色にする
+  let backgroundColour = "";
+  let corners = { radius: 0, outside: "", border: "" };
+  function applyCorners() {
+    const round = corners.radius > 0;
+    document.documentElement.style.background = round ? corners.outside : backgroundColour;
+    document.body.style.borderRadius = round ? corners.radius + "px" : "";
+    const frame = document.getElementById("frame");
+    frame.style.display = round ? "block" : "none";
+    frame.style.borderRadius = round ? corners.radius + "px" : "";
+    frame.style.borderColor = round ? corners.border : "transparent";
+  }
+
   // ---- アプリからの命令 (C++ の evaluateJavascript で呼ばれる) ----
   window.playerCommand = function (cmd) {
     switch (cmd.type) {
@@ -109,9 +129,14 @@
       case "countdown": showCountdown(cmd.number, cmd.caption); break;
       // 動画のまわりの色 (ダークのテーマは真っ黒、ライトは薄いグレー。作者の指示)
       case "background":
-        document.documentElement.style.background = cmd.colour;
+        backgroundColour = cmd.colour;
         document.body.style.background = cmd.colour;
         document.body.style.color = cmd.text;
+        applyCorners();
+        break;
+      case "corners":
+        corners = { radius: Math.max(0, +cmd.radius || 0), outside: cmd.outside, border: cmd.border };
+        applyCorners();
         break;
       case "panelButton": document.getElementById("panelButton").classList.toggle("shown", !!cmd.shown); break;
       case "seek":   if (playerReady) seek(Math.max(0, cmd.seconds)); break;
