@@ -167,7 +167,8 @@ private:
     double beatsToSeconds (double beats) const;
     double secondsToBeats (double seconds) const;
     void updateEngineTempoMap();   // メトロノームに渡す (変わったときだけ。タイマーから)
-    int sentTempoMapVersion = -2;   // positionBeats: 止まっているときに拍子を見る位置 (4分音符の数)
+    int sentTempoMapVersion = -2;
+    std::vector<TempoMap::Change> sentCursorTempos;   // タブ譜のページ (カーソル) に送ったテンポ (同じなら送らない)   // positionBeats: 止まっているときに拍子を見る位置 (4分音符の数)
     int barIndexNear (double seconds) const;     // いちばん近い小節の頭の番号 (0 = 1小節目)
     int barIndexAt (double seconds) const;       // その位置を含む小節の番号
     double barStartSeconds (int index) const;   // 小節の頭の位置 (秒)
@@ -262,6 +263,9 @@ private:
     TrackTabBar trackTabs;
     juce::String loadedScorePath;              // タブ譜のページに読み込んだファイル (タブを切り替えたとき、同じなら読み直さない)
     void setUpTabTrack();                      // タブ譜を読み込んだあとに、今のタブのトラックを決める
+    // 読み込んだ .gp のトラックの名前 (ファイルごと)。別のファイル・空のタブにしても、ほかのタブの名前をトラックの名前のまま出すため
+    std::map<juce::String, juce::StringArray> scoreTrackNames;
+    int unusedTrackFor (int tabIndex) const;   // 同じファイルのほかのタブで使っていないトラック (ギターを先に)
     void chooseTabTrack (bool justLoaded);     // 今のタブの Guitar Pro のトラックを選ぶ画面
     void selectTab (int index, bool fromUser); // タブを切り替える (fromUser: 自分で押した。そのタブのプリセットの音色にする)
     void stepTab (int direction);              // Shift+Tab: 次のタブへ (最後の次は最初)

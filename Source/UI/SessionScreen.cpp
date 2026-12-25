@@ -641,8 +641,8 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     setUpSlider (bpmSlider, 40.0, 300.0, 1.0, session.bpm);
     showAsPercent (speedSlider, 1.0);   // 「100%」の形で出す (作者のレイアウト)
     bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 24);
-    // 作者の画像 (2026-12-25): BPM の数字は太く、少し大きく
-    bpmSlider.getProperties().set ("valueFontHeight", DesignTokens::FontSize::subtitle);
+    // 作者の画像 (2026-12-25): BPM の数字は太く (大きさは本文と同じ。18 では大きすぎた。作者の指示 2026-12-25)
+    bpmSlider.getProperties().set ("valueFontHeight", DesignTokens::FontSize::body);
     bpmSlider.getProperties().set ("valueBold", true);
 
     // 速度をダブルクリックすると、原速 (100%) に戻す
@@ -1188,6 +1188,7 @@ void SessionScreen::loadScore()
         updateLoop();          // タブ譜の拍子が分かったので、A・B の小節の番号を出し直す
         updateSkipButtons();   // 小節が分かったので、戻る・進むを小節単位にする
         setUpTabTrack();       // トラックが分かったので、今のタブのトラックを決める
+        sentCursorTempos = { TempoMap::Change { -1.0, 0.0 } };   // 読み込んだページに、カーソルのテンポを送り直す
     };
     scoreViewer.onError = [this] (const juce::String& message) { setStatus ("タブ譜: "_jp + message); };
 
@@ -1694,12 +1695,38 @@ void SessionScreen::updateEngineTempoMap()
     const bool manual = usesBpmChanges();
     // 番号: タブ譜は偶数、BPM の変化は奇数 (どちらの何番目を送ったか、1つの数で覚える)
     const auto version = manual ? bpmTempoMapVersion * 2 + 1 : bar ? scoreViewer.getTempoMapVersion() * 2 : -1;
-    if (version == sentTempoMapVersion)
-        return;
-    sentTempoMapVersion = version;
-    engine.setTempoMap (manual ? bpmTempoMap : bar ? scoreViewer.getTempoMap() : TempoMap {});
-    // タブ譜のページ (カーソル) にも、合わせたテンポを渡す。無ければタブ譜のテンポに戻す
-    scoreViewer.setTempoOverride (bar && manual ? bpmTempoMap.changes : std::vector<TempoMap::Change> {});
+    if (version != sentTempoMapVersion)
+    {
+        sentTempoMapVersion = version;
+        engine.setTempoMap (manual ? bpmTempoMap : bar ? scoreViewer.getTempoMap() : TempoMap {});
+    }
+
+    // タブ譜のページ (カーソル) にも、合わせたテンポを渡す。無ければタブ譜のテンポに戻す。
+    //   タブ譜モード: メトロノームと同じもの
+    //   動画モード (タブ譜は右の音源のカード): 再生バーの BPM の変化を、タブ譜のテンポの変化と合わせたもの。
+    //   前は動画モードでは送らず、BPM の変化のところでカーソルの速さが変わらなかった (作者の指摘 2026-12-25)
+    std::vector<TempoMap::Change> cursorTempos;
+    if (bar && manual)
+    {
+        cursorTempos = bpmTempoMap.changes;
+    }
+    else if (! bar && usesScoreBars() && ! session.bpmChanges.empty() && session.bpm > 0.0)
+    {
+        std::vector<std::pair<double, double>> timed;
+        for (const auto& c : session.bpmChanges)
+            timed.push_back ({ c.ms / 1000.0, c.bpm });
+        // 起点はタブ譜の起点 (ページが秒を拍に直すときと同じ)
+        cursorTempos = TempoMap::mergeTimedChanges (scoreViewer.getTempoMap(), session.bpm, getScoreOffsetSeconds(), timed).changes;
+    }
+
+    const auto same = cursorTempos.size() == sentCursorTempos.size()
+                   && std::equal (cursorTempos.begin(), cursorTempos.end(), sentCursorTempos.begin(), [] (const auto& a, const auto& b)
+                                  { return juce::exactlyEqual (a.beat, b.beat) && juce::exactlyEqual (a.bpm, b.bpm); });
+    if (! same)
+    {
+        sentCursorTempos = cursorTempos;
+        scoreViewer.setTempoOverride (cursorTempos);
+    }
 }
 
 bool SessionScreen::usesBpmChanges() const
@@ -3265,11 +3292,12 @@ juce::String SessionScreen::tabName (int index) const
     if (t.name.isNotEmpty())
         return t.name;
 
-    // Guitar Pro で、そのファイルを今読み込んでいれば、トラックの名前
-    if (t.hasFile() && ! t.isPdf() && t.path == loadedScorePath)
-        if (const auto& tracks = scoreViewer.getTracks(); juce::isPositiveAndBelow (t.track, (int) tracks.size()))
-            if (tracks[(size_t) t.track].name.isNotEmpty())
-                return tracks[(size_t) t.track].name;
+    // Guitar Pro なら、トラックの名前。今読み込んでいるファイルでなくても、前に読み込んだときの名前を使う
+    // (前は今のファイルのときだけで、空のタブ・別のファイルのタブにすると、ほかのタブがファイル名になっていた。作者の指摘 2026-12-25)
+    if (t.hasFile() && ! t.isPdf())
+        if (const auto it = scoreTrackNames.find (t.path); it != scoreTrackNames.end())
+            if (juce::isPositiveAndBelow (t.track, it->second.size()) && it->second[t.track].isNotEmpty())
+                return it->second[t.track];
 
     if (t.hasFile())
         return juce::File (t.path).getFileNameWithoutExtension();
@@ -3289,6 +3317,11 @@ void SessionScreen::setUpTabTrack()
     const auto wasDirty = isDirty();
     bool askNow = false;
 
+    auto& names = scoreTrackNames[t.path];
+    names.clear();
+    for (const auto& track : tracks)
+        names.add (track.name);
+
     if (! juce::isPositiveAndBelow (t.track, (int) tracks.size()))
         t.track = -1;
 
@@ -3296,21 +3329,7 @@ void SessionScreen::setUpTabTrack()
     // セットリストの通し再生では、カウントダウンを止めないよう、聞かずに仮のまま使う
     if (t.track < 0 && ! tracks.empty())
     {
-        // 同じファイルのほかのタブで使っていないギターのトラックを選ぶ
-        std::vector<int> used;
-        for (int i = 0; i < (int) session.tabs.size(); ++i)
-            if (i != session.activeTab && session.tabs[(size_t) i].path == t.path)
-                used.push_back (session.tabs[(size_t) i].track);
-        auto candidates = ScoreParts::guitarTracks (tracks);
-        if (candidates.empty())
-            candidates.push_back (0);
-        t.track = candidates.front();
-        for (auto c : candidates)
-            if (std::find (used.begin(), used.end(), c) == used.end())
-            {
-                t.track = c;
-                break;
-            }
+        t.track = unusedTrackFor (session.activeTab);
         askNow = ScoreParts::guitarTracks (tracks).size() >= 2 && ! openContext.isSetlist();
         partsChoiceWasClean = ! wasDirty;
     }
@@ -3328,6 +3347,30 @@ void SessionScreen::setUpTabTrack()
         chooseTabTrack (true);
 }
 
+int SessionScreen::unusedTrackFor (int tabIndex) const
+{
+    const auto& tracks = scoreViewer.getTracks();
+    if (! juce::isPositiveAndBelow (tabIndex, (int) session.tabs.size()) || tracks.empty())
+        return -1;
+
+    const auto& path = session.tabs[(size_t) tabIndex].path;
+    std::vector<int> used;
+    for (int i = 0; i < (int) session.tabs.size(); ++i)
+        if (i != tabIndex && session.tabs[(size_t) i].path == path)
+            used.push_back (session.tabs[(size_t) i].track);
+    const auto isUnused = [&] (int track) { return std::find (used.begin(), used.end(), track) == used.end(); };
+
+    // ギターのトラックを先に。ギターがみな使われていれば、ほかのトラック (ベース・ドラムなど)
+    const auto guitars = ScoreParts::guitarTracks (tracks);
+    for (auto c : guitars)
+        if (isUnused (c))
+            return c;
+    for (int i = 0; i < (int) tracks.size(); ++i)
+        if (isUnused (i))
+            return i;
+    return guitars.empty() ? 0 : guitars.front();
+}
+
 void SessionScreen::chooseTabTrack (bool justLoaded)
 {
     const auto& tracks = scoreViewer.getTracks();
@@ -3337,11 +3380,15 @@ void SessionScreen::chooseTabTrack (bool justLoaded)
         return;
     }
 
-    // 選べるのはギターのトラック。ギターと見分けられるトラックが無ければ、すべてのトラック
+    // 選べるのはギターのトラック。ギターと見分けられるトラックが 1 つ以下なら、すべてのトラック
+    // (同じ曲の別のパートを弾くためのタブなので、ギターが 1 つでも、ほかのトラックを選べるように)
     auto candidates = ScoreParts::guitarTracks (tracks);
-    if (candidates.empty())
+    if (candidates.size() < 2)
+    {
+        candidates.clear();
         for (int i = 0; i < (int) tracks.size(); ++i)
             candidates.push_back (i);
+    }
 
     juce::StringArray names;
     for (auto track : candidates)
@@ -3461,6 +3508,11 @@ void SessionScreen::addScoreTab()
         return;
     }
 
+    // 今のタブに .gp を読み込んでいるか (同じ曲の別のトラックのタブを作れる)
+    const auto current = session.tab();
+    const auto sameFile = current.hasFile() && ! current.isPdf() && current.path == loadedScorePath
+                       && ! scoreViewer.getTracks().empty();
+
     const auto index = session.addTab();
     if (index < 0)
     {
@@ -3468,9 +3520,24 @@ void SessionScreen::addScoreTab()
         return;
     }
 
-    // 空のタブ: 左の大きな枠に「＋ タブ譜を選択」を出して、ファイルを待つ (作者の指示)
+    // タブは、同じ曲の別のパート (トラック) を弾くためのもの (作者の指示 2026-12-25):
+    //   .gp を読み込んでいれば、同じファイルで、ほかのタブが使っていないトラックにして、トラックを選ぶ画面を出す
+    //   読み込んでいなければ (空・PDF)、ファイルを選ぶ画面を出す。キャンセルしたら空のタブ (「＋ タブ譜を選択」で待つ)
+    if (sameFile)
+    {
+        auto& t = session.tabs[(size_t) index];
+        t.setFile (current.path);
+        t.tempoEdits = current.tempoEdits;   // 区間で直した BPM は録音に合わせたものなので、同じファイルなら引き継ぐ
+        t.track = unusedTrackFor (index);
+    }
+
     selectTab (index, true);
     resized();
+
+    if (sameFile)
+        chooseTabTrack (false);
+    else
+        chooseScoreFile();
 }
 
 void SessionScreen::showTabMenu (int index)
@@ -4654,8 +4721,8 @@ void SessionScreen::applyAppSettings()
     offsetControl.setStep (steps.offsetMs);
     scoreOffsetControl.setStep (steps.offsetMs);
 
-    // たたむボタンは「▶」(作者の指示 2026-12-25。下の帯をたたむ ▶ と同じ形)。出すボタンは「<」のまま
-    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("<"));
+    // たたむボタンは「▶」(作者の指示 2026-12-25。下の帯をたたむ ▶ と同じ形)。出すボタンは「◀」(作者の指示 2026-12-25。前は「<」)
+    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("◀"_jp));
 }
 
 void SessionScreen::lookAndFeelChanged()
@@ -4684,7 +4751,7 @@ void SessionScreen::toggleSidePanel()
 {
     sidePanelVisible = ! sidePanelVisible;
     settings.setSidePanelVisible (sidePanelVisible);
-    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("<"));
+    sidePanelButton.setButtonText (sidePanelVisible ? juce::String ("▶"_jp) : juce::String ("◀"_jp));
     resized();
 }
 
