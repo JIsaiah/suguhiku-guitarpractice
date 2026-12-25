@@ -171,7 +171,8 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 
     if (icon != nullptr)
     {
-        Icons::draw (g, icon, iconArea(), colour);
+        const auto drawArea = iconArea();
+        Icons::draw (g, icon, drawArea.withSizeKeepingCentre (drawArea.getWidth() * iconZoom, drawArea.getHeight() * iconZoom), colour);
         if (iconAfterText) area.removeFromRight (gap); else area.removeFromLeft (gap);
     }
 

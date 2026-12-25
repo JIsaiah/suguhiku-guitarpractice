@@ -59,6 +59,9 @@ public:
     void setIconAfterText (bool after) { iconAfterText = after; repaint(); }   // 「1小節 ▶▶」のように、アイコンを文字の右に
     void setIconScale (float scale) { iconScale = scale; repaint(); }          // ボタンの高さに対するアイコンの大きさ
     void setIconSize (float pixels) { iconPixels = pixels; repaint(); }       // アイコンの大きさを決める (ボタンの高さに関係なく。0 = 使わない)
+    // 描くときだけアイコンを拡大する (並べる場所は変えない。ボタンの幅で小さく切られない)。
+    // SVG の絵が枠 (viewBox) の中で小さいとき、見た目の大きさをほかのアイコンにそろえるのに使う
+    void setIconZoom (float zoom) { iconZoom = zoom; }
     // 枠と背景を描かず、アイコンだけにする (標準)。false にすると、普通のボタンと同じ枠と背景を描く
     void setFrameless (bool shouldBeFrameless)
     {
@@ -76,6 +79,7 @@ private:
     bool iconAfterText = false;
     float iconScale = 0.45f;
     float iconPixels = 0.0f;
+    float iconZoom = 1.0f;
     bool frameless = true;
     bool marked = false;
 };

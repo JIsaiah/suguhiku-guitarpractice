@@ -71,8 +71,14 @@ juce::Font AppLookAndFeel::getLabelFont (juce::Label& label)
     const auto font = withoutCachedTypeface (label.getFont());
 
     // スライダーの値 (「80%」「100%」など) は、つまみを動かすと変わり続けるので、数字の幅がそろった文字にする
-    if (dynamic_cast<juce::Slider*> (label.getParentComponent()) != nullptr)
-        return juce::Font (scaled (numericFont (font.getHeight(), font.getStyleFlags())));
+    // スライダーに "valueFontHeight" (と "valueBold") の印があれば、その大きさ・太さ (BPM の「150」。作者の画像 2026-12-25)
+    if (auto* slider = dynamic_cast<juce::Slider*> (label.getParentComponent()))
+    {
+        const auto& props = slider->getProperties();
+        const auto height = (float) props.getWithDefault ("valueFontHeight", font.getHeight());
+        const auto style = props["valueBold"] ? (int) juce::Font::bold : font.getStyleFlags();
+        return juce::Font (scaled (numericFont (height, style)));
+    }
 
     return font.withHeight (font.getHeight() * textScale);
 }

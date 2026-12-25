@@ -487,7 +487,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     addChildComponent (pdfSpeedSlider);
 
     // ここからタブ譜を流す: ピンのアイコン (作者の画像 2026-12-25)。決めてあるときはアクセントの色 (updateScoreStartButton)
-    scoreStartButton.setIconSize (18.0f);
+    scoreStartButton.setIconSize (18.0f);   // 色は lookAndFeelChanged (補助の文字の色。白だと目立つ。作者の指示 2026-12-25)
     scoreStartButton.onClick = [this] { setScoreStartHere(); };
     scoreStartButton.onRightClick = [this]
     {
@@ -510,6 +510,10 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     };
     offsetLabel.setTooltip ("メトロノームとタブ譜を、音源に対してずらします"_jp);
     tapButton.setFixedText (FixedTextId::Tap, "TAP");
+    // 作者の画像 (2026-12-25): 小さな TAP。見た目は 34×20、押せる所は行の高さのまま
+    tapButton.getProperties().set ("visualWidth", 34);
+    tapButton.getProperties().set ("visualHeight", 20);
+    tapButton.getProperties().set ("fontHeight", DesignTokens::FontSize::caption);
     tapButton.setTooltip ("曲に合わせて数回押すと、BPM になります (Enter キーでも押せます)"_jp);
     tapButton.onClick = [this] { perform (Command::tapTempo); };
 
@@ -637,6 +641,9 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     setUpSlider (bpmSlider, 40.0, 300.0, 1.0, session.bpm);
     showAsPercent (speedSlider, 1.0);   // 「100%」の形で出す (作者のレイアウト)
     bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 24);
+    // 作者の画像 (2026-12-25): BPM の数字は太く、少し大きく
+    bpmSlider.getProperties().set ("valueFontHeight", DesignTokens::FontSize::subtitle);
+    bpmSlider.getProperties().set ("valueBold", true);
 
     // 速度をダブルクリックすると、原速 (100%) に戻す
     speedSlider.setDoubleClickReturnValue (true, 100.0);
@@ -4656,6 +4663,8 @@ void SessionScreen::lookAndFeelChanged()
     // テーマが変わったら、補助の文字の色を取り直し、タブ譜の色も合わせる
     for (auto* label : { &statusLabel, &sourceInfoLabel, &artistDashLabel, &artistLabel })
         label->setColour (juce::Label::textColourId, findColour (ThemeColourIds::textMuted));
+    // 「ここから流す」のピン: ダークで白いと目立つので、補助の文字の色 (グレー)。位置を決めているとき (オン) はアクセント
+    scoreStartButton.setColour (juce::TextButton::textColourOffId, findColour (ThemeColourIds::textMuted));
 
     scoreViewer.setColours (theme.getPalette());
     applyVideoBackground();
@@ -5041,7 +5050,7 @@ void SessionScreen::resized()
         auto bar = area.removeFromRight (24);   // 「>」が読める幅 (ボタンの左右の余白を引いても文字が入る)
         sidePanelButton.setVisible (true);
         splitter.setBounds (bar);
-        sidePanelButton.setBounds (bar.withSizeKeepingCentre (24, 64));
+        sidePanelButton.setBounds (bar.withSizeKeepingCentre (14, 64));   // 細く: 左の枠・右のカードにくっつかない (作者の指示 2026-12-25)
         // 境目の線は、ボタンの上下 12px をあけて描く (作者の指示 2026-12-25)
         constexpr int buttonGapY = 12;
         const auto buttonY = sidePanelButton.getY() - bar.getY();
@@ -5071,7 +5080,8 @@ void SessionScreen::resized()
         constexpr int tempoHeight = headingHeight + 3 * rowHeight + 2 * 4;   // BPM・タブ譜だけ・拍の位置
         const int sourceExtra = headingHeight + 30 + (hasSource() ? 0 : 40);   // 開始・終了位置は再生バーの右クリックで決める (作者の指示)
         constexpr int cardChrome = 16 + 8;   // カードの内側の余白と、カードの間
-        constexpr int labelWidth = 84;       // 行の名前の列。狭くして、スライダーを長くする
+        constexpr int labelWidth = 100;      // 行の名前の列 (字下げを含む)。狭くして、スライダーを長くする
+        constexpr int labelIndent = 16;      // 行の名前を見出しより右へ (作者の画像 2026-12-25)
         constexpr int muteWidth = 36;        // ミュートのアイコンの列
 
         // 動画はパネルの横幅いっぱいの 16:9 (作者の指示: 縦が短すぎて小さかった)。その下のカードはスクロールするので、
@@ -5211,7 +5221,7 @@ void SessionScreen::resized()
                                           { &metronomeGainLabel, &metronomeGainSlider } })
             {
                 auto row = mixer.removeFromTop (rowHeight);
-                label->setBounds (row.removeFromLeft (labelWidth));
+                label->setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
                 // ミュートはスピーカーのアイコン (作者の画像 2026-12-25)。押せる所は 32×行の高さ
                 auto muteArea = row.removeFromRight (muteWidth);
                 if (slider == &sourceGainSlider)
@@ -5235,7 +5245,7 @@ void SessionScreen::resized()
                     continue;
 
                 auto row = mixer.removeFromTop (rowHeight);
-                label.setBounds (row.removeFromLeft (labelWidth));
+                label.setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
                 mute.setBounds (row.removeFromRight (muteWidth).withTrimmedLeft (4));
                 slider.setBounds (row);
             }
@@ -5246,8 +5256,8 @@ void SessionScreen::resized()
             tempo.removeFromTop (4);
 
             auto bpmRow = tempo.removeFromTop (rowHeight);
-            bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth));
-            tapButton.setBounds (bpmRow.removeFromRight (64).reduced (0, 3).withTrimmedLeft (6));
+            bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
+            tapButton.setBounds (bpmRow.removeFromRight (46).withTrimmedLeft (6));   // 見た目は 34×20 (visualWidth/Height)
             bpmSlider.setBounds (bpmRow);
 
             for (auto [label, control] : { std::pair<juce::Label*, OffsetControl*> { &scoreOffsetLabel, &scoreOffsetControl },
@@ -5255,8 +5265,8 @@ void SessionScreen::resized()
             {
                 tempo.removeFromTop (4);
                 auto row = tempo.removeFromTop (rowHeight);
-                label->setBounds (row.removeFromLeft (labelWidth));
-                control->setBounds (row.reduced (0, 1));
+                label->setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
+                control->setBounds (row.withSizeKeepingCentre (row.getWidth(), 24));   // 作者の画像: 低めの枠
             }
 
 

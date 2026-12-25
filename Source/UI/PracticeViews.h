@@ -723,7 +723,7 @@ public:
 
         valueLabel.setEditable (true, false, false);
         valueLabel.setJustificationType (juce::Justification::centred);
-        valueLabel.setFont (AppLookAndFeel::numericFont (DesignTokens::FontSize::body, juce::Font::bold));
+        valueLabel.setFont (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption));   // 作者の画像 (2026-12-25): 小さい細字
         valueLabel.setTooltip ("クリックすると、数値 (ms) を入力できます"_jp);
         valueLabel.setMouseCursor (juce::MouseCursor::IBeamCursor);
         valueLabel.onEditorShow = [this]
@@ -774,20 +774,26 @@ public:
         upButton.setTooltip (up);
     }
 
+    // 作者の画像 (2026-12-25): 全体を 1 つの角の丸い枠で囲み、3 つに分けて、間に短い縦線
+    //   [ ◀ -10 ms  |  0 ms  |  +10 ms ▶ ]
     void paint (juce::Graphics& g) override
     {
-        // 値の欄に薄い枠を描き、入力できることを示す
+        const auto box = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (valueLabel.getBounds().toFloat().reduced (2.0f, 1.5f), 5.0f, 1.0f);
+        g.drawRoundedRectangle (box, 6.0f, 1.0f);
+
+        const auto lineHeight = box.getHeight() * 0.45f;
+        for (const auto x : { downButton.getRight(), upButton.getX() })
+            g.fillRect (juce::Rectangle<float> ((float) x - 0.5f, box.getCentreY() - lineHeight / 2.0f, 1.0f, lineHeight));
     }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        const auto buttonWidth = juce::jmin (96, r.getWidth() / 3);
-        downButton.setBounds (r.removeFromLeft (buttonWidth));
-        upButton.setBounds (r.removeFromRight (buttonWidth));
-        valueLabel.setBounds (r.reduced (6, 0));
+        const auto third = r.getWidth() / 3;
+        downButton.setBounds (r.removeFromLeft (third));
+        upButton.setBounds (r.removeFromRight (third));
+        valueLabel.setBounds (r);
     }
 
 private:
@@ -808,8 +814,27 @@ private:
         valueLabel.setText ((value > 0 ? "+" : "") + juce::String (value) + " ms", juce::dontSendNotification);
     }
 
+    // 枠の中の「◀ -10 ms」「+10 ms ▶」。枠は OffsetControl が描くので、ボタンは文字と、マウスを乗せたときの薄い塗りだけ
+    class SegmentButton final : public juce::Button
+    {
+    public:
+        SegmentButton() : juce::Button ({}) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+        {
+            if (isEnabled() && (highlighted || down))
+            {
+                g.setColour (findColour (ThemeColourIds::listSelection).withMultipliedAlpha (down ? 1.0f : 0.6f));
+                g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 4.0f);
+            }
+            g.setColour (findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
+            g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption)));
+            g.drawText (getButtonText(), getLocalBounds().reduced (4, 0), juce::Justification::centred, true);
+        }
+    };
+
     int value = 0, step = 10;
-    juce::TextButton downButton, upButton;
+    SegmentButton downButton, upButton;
     juce::Label valueLabel;
 };
 
@@ -1290,6 +1315,9 @@ public:
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
+        // ミュートの SVG は、絵が枠 (viewBox) の半分ほどしかない (スピーカーの高さ 52%。音のアイコンは 79%)。
+        // 同じ px で描くと小さく見えるので、ミュートは 1.5 倍に描いて、見た目の大きさをそろえる (作者の指示 2026-12-25)
+        setIconZoom (getToggleState() ? 1.5f : 1.0f);
         setIcon (getToggleState() ? Icons::muted : Icons::sound);
         IconButton::paintButton (g, highlighted, down);
     }
