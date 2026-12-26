@@ -105,6 +105,17 @@ void YouTubePlayer::load (const juce::String& videoId, double startSeconds)
     send (makeCommand ("load", { { "videoId", videoId }, { "start", startSeconds } }));
 }
 
+void YouTubePlayer::showMessage (const juce::String& text)
+{
+    send (makeCommand ("message", { { "text", text } }));
+}
+
+void YouTubePlayer::retryApi()
+{
+    if (! state.apiReady)
+        send (makeCommand ("retryApi"));
+}
+
 void YouTubePlayer::unload()
 {
     send (makeCommand ("unload"));

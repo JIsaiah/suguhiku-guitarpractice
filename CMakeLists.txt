@@ -101,6 +101,7 @@ target_sources(GuitarPractice PRIVATE
     Source/Platform/Foreground.cpp
     Source/Platform/CrashLog.cpp
     Source/Platform/MouseState.cpp
+    Source/Platform/NetworkStatus.cpp
     Source/UI/RadialMenu.cpp
     Source/UI/DebugLogPanel.cpp
     Source/UI/SessionFolderList.cpp
@@ -182,6 +183,7 @@ juce_add_binary_data(GuitarPracticeData
         "svg icons/scroll-start-marker.svg"
         "svg icons/mute-svgrepo-com.svg"
         "svg icons/sound-svgrepo-com.svg"
+        "svg icons/wifi-disconnected-svgrepo-com.svg"
         "svg icons/app-logo-1.svg")
 
 target_compile_definitions(GuitarPractice PRIVATE

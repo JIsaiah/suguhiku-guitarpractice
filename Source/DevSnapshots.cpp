@@ -15,6 +15,8 @@
 #include "UI/ColourWheel.h"
 #include "UI/RadialMenu.h"
 #include "UI/Icons.h"
+#include "UI/OfflineNotice.h"
+#include "Platform/NetworkMonitor.h"
 #include "UI/DebugLogPanel.h"
 #include "AppLog.h"
 #include "UI/TunerPanel.h"
@@ -372,6 +374,34 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     loadingSession.youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
                     SessionScreen loadingScreen (engine, store, theme, appSettings, youtube, scoreViewer, loadingSession);
                     snap (loadingScreen, 1280, 800, "practice_loading" + suffix);
+                }
+
+                // オフラインモード (作者の指示 2026-12-26): つながっていないときの YouTube のセッション。
+                // MainComponent が重ねる右上のアイコンと右下の通知も、同じ場所に描き足す
+                {
+                    NetworkMonitor::setForcedOffline (true);
+                    Session offlineSession;
+                    offlineSession.title = "Offline";
+                    offlineSession.sourceType = SourceType::youtube;
+                    offlineSession.youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+                    SessionScreen offlineScreen (engine, store, theme, appSettings, youtube, scoreViewer, offlineSession);
+                    offlineScreen.setSize (1280, 800);
+                    offlineScreen.setVisible (true);
+                    auto image = offlineScreen.createComponentSnapshot (offlineScreen.getLocalBounds(), true, 1.0f);
+                    {
+                        juce::Graphics g (image);
+                        Icons::draw (g, Icons::offline, juce::Rectangle<float> (1280.0f - 5.0f - 14.0f, 5.0f, 14.0f, 14.0f),
+                                     offlineScreen.findColour (ThemeColourIds::textMuted));
+                        OfflineToast toast;
+                        offlineScreen.addChildComponent (toast);
+                        toast.place (offlineScreen.getLocalBounds());
+                        toast.setVisible (true);
+                        g.drawImageAt (toast.createComponentSnapshot (toast.getLocalBounds(), true, 1.0f), toast.getX(), toast.getY());
+                        offlineScreen.removeChildComponent (&toast);
+                    }
+                    NetworkMonitor::setForcedOffline (false);
+                    if (savePng (image, folder.getChildFile ("practice_offline" + suffix)))
+                        log << "wrote practice_offline" << suffix << "\n";
                 }
 
                 // 新しいセッションを作る画面

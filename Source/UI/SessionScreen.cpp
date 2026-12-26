@@ -1,4 +1,5 @@
 #include "SessionScreen.h"
+#include "../Platform/NetworkMonitor.h"
 #include "../TimingLog.h"
 #include "AppDialog.h"
 #include "../Platform/MouseState.h"
@@ -758,6 +759,8 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
     applyAppSettings();
     settings.addChangeListener (this);
+    if (auto* network = NetworkMonitor::getInstance())
+        network->addChangeListener (this);   // つながったら YouTube を読み込む (オフラインモード)
     lookAndFeelChanged();
 
     setTransportEnabled (false);  // 音源の読み込みが終わってから有効にする
@@ -808,6 +811,8 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 SessionScreen::~SessionScreen()
 {
     settings.removeChangeListener (this);
+    if (auto* network = NetworkMonitor::getInstance())
+        network->removeChangeListener (this);
     engine.holdPluginCreation (false);   // 出る前に閉じたときも、待たせたままにしない
 
     if (isYouTube())
@@ -989,6 +994,21 @@ void SessionScreen::setUpYouTube()
             safe->setStatus (message + "。音源を選び直してください"_jp);
         });
     };
+
+    // オフラインモード (作者の指示 2026-12-26): つながっていなければ読み込まず、動画の場所に案内を出して待つ。
+    // つながったら changeListenerCallback がここをもう一度呼ぶ
+    youtubeWaitingForNetwork = ! NetworkMonitor::isOnline();
+    if (youtubeWaitingForNetwork)
+    {
+        youtube.unload();   // 前の曲の動画が残っていれば止める (プレイヤーは 1 つを使い回すため)
+        const auto message = "インターネットにつながっていません\nつながると、自動で読み込みます"_jp;
+        youtube.showMessage (message);
+        videoView.setText (message);
+        setStatus ("インターネットにつながっていません。つながると YouTube を読み込みます"_jp);
+        placeWebViews();
+        return;
+    }
+    youtube.showMessage ({});
 
     setStatus ("YouTube を読み込み中…"_jp);
     requestedRate = session.speedPercent / 100.0;
@@ -4061,7 +4081,8 @@ void SessionScreen::updateLoading()
     const bool scoreReady = session.scorePath().isEmpty() || ! scoreFile.existsAsFile() || scoreViewer.isRendered();
 
     // 音源: 再生できる・読めなかった (音源が無いなら待たない)
-    const bool sourceDone = ! hasSource() || sourceReady || sourceFailed;
+    // YouTube をつながるまで待っているときも待たない (オフラインモード)
+    const bool sourceDone = ! hasSource() || sourceReady || sourceFailed || youtubeWaitingForNetwork;
 
     const bool timedOut = juce::Time::getMillisecondCounterHiRes() - loadingStartedMs > maxLoadingMs;
 
@@ -4701,8 +4722,18 @@ void SessionScreen::timerCallback()
             grabKeyboardFocus();
 }
 
-void SessionScreen::changeListenerCallback (juce::ChangeBroadcaster*)
+void SessionScreen::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
+    if (source == NetworkMonitor::getInstance())
+    {
+        // つながった: 待っていた YouTube を読み込む (練習画面は開き直さない。作者の指示 2026-12-26)
+        if (NetworkMonitor::isOnline() && youtubeWaitingForNetwork && isYouTube())
+        {
+            youtube.retryApi();   // 起動したときにつながっていなければ、API から読み込み直す
+            setUpYouTube();
+        }
+        return;
+    }
     applyAppSettings();
 }
 

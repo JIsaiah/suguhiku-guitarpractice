@@ -262,6 +262,7 @@ private:
     //==== タブ譜のタブ (作者の指示 2026-12-25。ブラウザのタブのように最大 5 つ。前のリード・バッキング) ====
     TrackTabBar trackTabs;
     juce::String loadedScorePath;              // タブ譜のページに読み込んだファイル (タブを切り替えたとき、同じなら読み直さない)
+    bool youtubeWaitingForNetwork = false;     // つながっていないので、YouTube を読み込まずに待っている (オフラインモード)
     void setUpTabTrack();                      // タブ譜を読み込んだあとに、今のタブのトラックを決める
     // 読み込んだ .gp のトラックの名前 (ファイルごと)。別のファイル・空のタブにしても、ほかのタブの名前をトラックの名前のまま出すため
     std::map<juce::String, juce::StringArray> scoreTrackNames;

@@ -59,6 +59,11 @@ public:
     // radius 0 で四角に戻す。outside は角の外の色 (カードの色)、border は枠の線の色
     void setCorners (float radius, juce::Colour outside, juce::Colour border);
     void warmUp();   // 音を消して一瞬だけ再生して止め、動画の読み込みを済ませる (再生を始めたときの待ちを無くす)
+    // オフラインモード (作者の指示 2026-12-26)
+    void showMessage (const juce::String& text);   // 動画の上に案内の文字を出す (空で消す)
+    // YouTube の API を読み込み直す (つながっていない間に起動して、読み込めなかったとき)。
+    // ページ全体は読み込み直さず、API のスクリプトだけを入れ直す。読み込めていれば何もしない
+    void retryApi();
 
     //==== 状態 ====
     const State& getState() const noexcept { return state; }

@@ -19,6 +19,8 @@ MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& s
 {
     addChildComponent (youtubePlayer);
     addChildComponent (scoreViewer);
+    addChildComponent (offlineToast);
+    network.addChangeListener (this);
 
     youtubePlayer.onApiReady = [this]
     {
@@ -51,6 +53,10 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
                     getLocalBounds().removeFromBottom (20).removeFromLeft (120).withTrimmedLeft (8),
                     juce::Justification::centredLeft, false);
     }
+
+    // つながっていない間、ウィンドウのいちばん右上に小さなアイコン (どの画面でも)
+    if (! NetworkMonitor::isOnline())
+        Icons::draw (g, Icons::offline, offlineIconBounds().toFloat(), getLookAndFeel().findColour (ThemeColourIds::textMuted));
 
     if (! pendingPaintMark.has_value())
         return;
@@ -92,6 +98,7 @@ MainComponent::~MainComponent()
     // 後片付けをする。メンバーは宣言と逆の順に消えるので、何もしないとプレイヤーが先に消え、
     // アプリを閉じるときに落ちる (クラッシュダンプで確認)
     AppOverlay::onOpenCountChanged = nullptr;
+    network.removeChangeListener (this);
     loadingPopup = nullptr;
     currentScreen.reset();
 }
@@ -116,6 +123,26 @@ void MainComponent::resized()
         currentScreen->setBounds (getLocalBounds());
     if (loadingPopup != nullptr)
         loadingPopup->setBounds (getLocalBounds());
+    offlineToast.place (getLocalBounds());
+}
+
+// 右上のアイコン: 練習画面の設定の歯車より上の、角の小さな場所 (ほかの部品に重ならない)
+juce::Rectangle<int> MainComponent::offlineIconBounds() const
+{
+    constexpr int size = 14, inset = 5;
+    return { getWidth() - inset - size, inset, size, size };
+}
+
+// つながった・切れた (NetworkMonitor のスレッドから、メッセージスレッドで呼ばれる)
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    const auto online = NetworkMonitor::isOnline();
+    AppLog::write (online ? "ネット: つながった"_jp : "ネット: つながっていない"_jp);
+    if (online)
+        offlineToast.dismiss();
+    else
+        offlineToast.show();
+    repaint (offlineIconBounds());
 }
 
 //==============================================================================
@@ -580,6 +607,8 @@ void MainComponent::setScreen (std::unique_ptr<juce::Component> screen)
 
     addAndMakeVisible (*currentScreen);
     currentScreen->setBounds (getLocalBounds());
+    if (offlineToast.isVisible())
+        offlineToast.toFront (false);   // 通知は画面より手前
 
     if (currentScreen->isShowing())
         currentScreen->grabKeyboardFocus();

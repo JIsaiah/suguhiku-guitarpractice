@@ -30,7 +30,7 @@
   #shield { position: absolute; inset: 0; z-index: 10; }
   /* マウスを 3 秒動かさないとカーソルを隠す (アプリが命令で付け外しする。作者の指示) */
   html.noCursor, html.noCursor * { cursor: none !important; }
-  #message { display: flex; align-items: center; justify-content: center; text-align: center; padding: var(--space-lg); box-sizing: border-box; }
+  #message { display: flex; align-items: center; justify-content: center; text-align: center; padding: var(--space-lg); box-sizing: border-box; white-space: pre-line; }
   /* 再生前のカウントダウン (setlist-mode.md 7.2)。離れた位置からでも読める大きさ。
      すぐに始めるのはアプリの再生ボタンの2回押し。クリックは受けない (下のタブ譜をそのまま触れる) */
   #countdown { position: absolute; inset: 0; z-index: 100; display: none; flex-direction: column;
@@ -82,6 +82,25 @@
     c.style.display = number > 0 || caption ? "flex" : "none";
   }
 
+  // YouTube の API (iframe_api) を読み込めなかった (つながっていない)
+  function apiFailed() {
+    send("error", { code: "offline" });
+    showMessage("YouTube に接続できません。インターネット接続を確認してください");
+  }
+
+  // API のスクリプトを入れ直す (ページは読み込み直さない。つながったときにアプリが呼ぶ)
+  function retryApi() {
+    if (apiReady) return;
+    const old = document.getElementById("ytApi");
+    if (old) old.remove();
+    const s = document.createElement("script");
+    s.id = "ytApi";
+    s.async = true;
+    s.src = "https://www.youtube.com/iframe_api?retry=" + Date.now();   // 失敗した結果を使い回さないように
+    s.onerror = apiFailed;
+    document.head.appendChild(s);
+  }
+
   function showMessage(text) {
     const m = document.getElementById("message");
     m.textContent = text;
@@ -124,6 +143,9 @@
       case "unload": pending = null; warming = false; if (playerReady) player.stopVideo(); showMessage(""); break;
       case "play":   if (playerReady) { holdAfterSeek = false; endWarmUp(true); player.playVideo(); } break;
       case "warmUp": warmUp(); break;
+      // オフラインモード (作者の指示 2026-12-26): 案内の文字・API の読み込み直し
+      case "message": showMessage(cmd.text || ""); break;
+      case "retryApi": retryApi(); break;
       case "pause":  if (playerReady) player.pauseVideo(); break;
       case "cursor": document.documentElement.classList.toggle("noCursor", !!cmd.hidden); break;
       case "countdown": showCountdown(cmd.number, cmd.caption); break;
@@ -271,7 +293,7 @@
   document.addEventListener("DOMContentLoaded", function () { send("pageReady"); });
 </script>
 <!-- YouTube の公式プレイヤー API。これだけはネットから読む (YouTube を使うときはネット接続が必要) -->
-<script src="https://www.youtube.com/iframe_api" async
-        onerror="send('error', { code: 'offline' }); showMessage('YouTube に接続できません。インターネット接続を確認してください');"></script>
+<script id="ytApi" src="https://www.youtube.com/iframe_api" async
+        onerror="apiFailed()"></script>
 </body>
 </html>

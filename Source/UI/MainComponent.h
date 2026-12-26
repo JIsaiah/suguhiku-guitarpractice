@@ -13,6 +13,8 @@ class SessionScreen;
 #include "../AppSettings.h"
 #include "../Web/YouTubePlayer.h"
 #include "../Web/ScoreViewer.h"
+#include "../Platform/NetworkMonitor.h"
+#include "OfflineNotice.h"
 
 class LoadingOverlay;   // PracticeViews.h
 
@@ -20,7 +22,7 @@ class LoadingOverlay;   // PracticeViews.h
 //   セッション一覧 ─(新規)→ セッション作成 ─(練習を始める)→ セッション画面
 //        ↑   └────────(開く)──────────────────────────────┘    │
 //        └─────────────────(◀ 一覧)─────────────────────────────┘
-class MainComponent final : public juce::Component
+class MainComponent final : public juce::Component, private juce::ChangeListener
 {
 public:
     MainComponent (AudioEngine& engine, SessionLibrary& library, SetlistStore& setlists, ThemeManager& theme, AppSettings& settings);
@@ -87,6 +89,13 @@ private:
     double listShownAtMs = 0.0;
     bool firstListShown = false;
     double sessionOpenedAtMs = 0.0;
+
+    // オフラインモード (作者の指示 2026-12-26): インターネットにつながっているかを 5 秒ごとに調べ、
+    // つながっていなければ右下に通知 (5 秒) を出し、右上に小さなアイコンを出し続ける (paintOverChildren)
+    NetworkMonitor network;
+    OfflineToast offlineToast;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;   // つながった・切れた
+    juce::Rectangle<int> offlineIconBounds() const;
 
     // デスメタルモードで、ロゴにしたボタンの元の文字列を出す
     juce::TooltipWindow tooltipWindow;

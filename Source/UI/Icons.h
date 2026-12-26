@@ -34,6 +34,7 @@ namespace Icons
     inline constexpr const char* scoreStart   = "scroll-start-marker.svg";      // ここからタブ譜を流す (ピン)
     inline constexpr const char* muted        = "mute-svgrepo-com.svg";         // ミュート中 (斜線のスピーカー)
     inline constexpr const char* sound        = "sound-svgrepo-com.svg";        // 音が出ている (スピーカー)
+    inline constexpr const char* offline      = "wifi-disconnected-svgrepo-com.svg";   // インターネットにつながっていない
 
     // area の中に、縦横比を保って真ん中に描く。見つからないファイルなら何も描かない
     void draw (juce::Graphics& g, const char* fileName, juce::Rectangle<float> area, juce::Colour colour);
