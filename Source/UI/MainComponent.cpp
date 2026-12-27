@@ -13,6 +13,8 @@
 #include "../Theme/Dev/MetalLogoTuner.h"
 #include "../TimingLog.h"
 #include "../AppLog.h"
+#include "../Library/FreePlayStore.h"
+#include "TunerPanel.h"
 
 MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& sl, ThemeManager& t, AppSettings& a)
     : engine (e), library (l), store (l.getStore()), setlistStore (sl), theme (t), settings (a)
@@ -35,6 +37,8 @@ MainComponent::MainComponent (AudioEngine& e, SessionLibrary& l, SetlistStore& s
     {
         if (auto* screen = dynamic_cast<SessionScreen*> (currentScreen.get()))
             screen->refreshNativeViews();
+        if (auto* list = dynamic_cast<SessionListScreen*> (currentScreen.get()))
+            list->refreshNativeViews();   // フリー演奏の VST の画面
     };
 
     setSize (1280, 800);
@@ -170,8 +174,20 @@ void MainComponent::showList()
         openSetlistEntryLater (setlistId, entryIndex, -1.0);
     };
 
+    // フリー演奏のタブ (作者の指示 2026-12-27): 音源・タブ譜の無い練習画面を、一覧のタブの中に置く。
+    // 設定は free-play.json (FreePlayStore)。ギターの音は、このタブを出している間だけ出す
+    screen->createFreePlay = [this]
+    {
+        return std::make_unique<SessionScreen> (engine, store, theme, settings, youtubePlayer, scoreViewer,
+                                                FreePlayStore::load(), SessionOpenContext::forFreePlay());
+    };
+    screen->onFreePlayShown = [this] (bool shown) { engine.setGuitarMonitoring (shown); };
+    // チューナー (練習画面以外でも出す。作者の指示 2026-12-27)
+    screen->createTuner = [this] { return std::make_unique<TunerPanel> (engine); };
+
     auto* listScreen = screen.get();
     setScreen (std::move (screen));
+    listScreen->showTab (listScreen->getCurrentTab());   // 最後に開いていたのがフリー演奏なら、ここで作る (上の作り方を渡したあと)
 
     if (! firstListShown)
     {
@@ -599,7 +615,10 @@ void MainComponent::setScreen (std::unique_ptr<juce::Component> screen)
     // ギターの音は、練習画面だけで出す (作者の指示)。古い画面が消えたあとに決める
     // (練習画面のコンストラクタ・デストラクタで切り替えると、新しい画面を作ってから古い画面を消す順番のため、
     //  古い画面のデストラクタが、新しい画面で出した音を止めてしまう)
-    engine.setGuitarMonitoring (dynamic_cast<SessionScreen*> (currentScreen.get()) != nullptr);
+    // 一覧でも、フリー演奏のタブを出しているときは出す (作者の指示 2026-12-27)
+    const auto* list = dynamic_cast<SessionListScreen*> (currentScreen.get());
+    engine.setGuitarMonitoring (dynamic_cast<SessionScreen*> (currentScreen.get()) != nullptr
+                                || (list != nullptr && list->isFreePlayShown()));
 
     AppLog::write (dynamic_cast<SessionScreen*> (currentScreen.get()) != nullptr      ? "画面: 練習画面"_jp
                    : dynamic_cast<SessionListScreen*> (currentScreen.get()) != nullptr ? "画面: 一覧"_jp

@@ -48,7 +48,7 @@
 
 ## `Source/Theme/DeathMetalLookAndFeel.h`
 
-- 52 行目 [色] `Colours::black` を直接書いている (テーマの色を使う)  
+- 54 行目 [色] `Colours::black` を直接書いている (テーマの色を使う)  
   `static void fillScrim (juce::Graphics& g, float amount = 1.0f) { g.fillAll (juce::Colours::black.withAlpha (0.4f * amount)); }`
 
 ## `Source/UI/AppDialog.cpp`

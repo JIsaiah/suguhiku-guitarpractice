@@ -1,3 +1,4 @@
+#include "../Source/Library/FreePlayStore.h"
 #include "../Source/Model/ScoreParts.h"
 #include "../Source/Model/Session.h"
 
@@ -149,6 +150,28 @@ public:
             expect (old.tabs[0].midiMuted);   // タブ譜の音は、はじめはミュート
 
             expect (Session().tab().midiMuted);   // 新しいセッションも
+        }
+
+        beginTest ("Metronome mute is saved; free play settings round-trip through FreePlayStore");
+        {
+            Session s;
+            s.muteMetronome = true;
+            const auto loaded = Session::fromVar (juce::JSON::parse (juce::JSON::toString (s.toVar())));
+            expect (loaded.muteMetronome);
+            expect (! Session::fromVar (juce::JSON::parse (R"({ "mixer": { "source": 0.5 } })")).muteMetronome);
+
+            // フリー演奏: 無ければ新しい設定 (BPM 120)、保存したものはそのまま読める
+            const juce::TemporaryFile file (".json");
+            FreePlayStore::fileOverride() = file.getFile();
+            expectEquals (FreePlayStore::load().bpm, 120.0);
+            Session free = FreePlayStore::load();
+            free.bpm = 96.0;
+            free.mixMetronome = 0.4;
+            expect (FreePlayStore::save (free));
+            const auto back = FreePlayStore::load();
+            expectEquals (back.bpm, 96.0);
+            expectEquals (back.mixMetronome, 0.4);
+            FreePlayStore::fileOverride() = juce::File();
         }
     }
 };

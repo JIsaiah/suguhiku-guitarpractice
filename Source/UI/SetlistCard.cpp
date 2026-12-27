@@ -214,7 +214,7 @@ void SetlistCard::paint (juce::Graphics& g)
                           : findColour (ThemeColourIds::textMuted));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText ("+", row.removeFromLeft (SetlistEntryList::numberWidth), juce::Justification::centredLeft);
-    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));   // 曲名と同じく太字にしない
     g.drawText ("曲を追加"_jp, row, juce::Justification::centredLeft);
 }
 

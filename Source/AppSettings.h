@@ -89,13 +89,17 @@ public:
     bool getSidePanelVisible() const;
     void setSidePanelVisible (bool visible);
 
-    // 一覧画面で最後に開いていたタブ (0: セッション、1: セットリスト。setlist-mode.md 4.1)
+    // 一覧画面で最後に開いていたタブ (0: セッション、1: セットリスト、2: フリー演奏。setlist-mode.md 4.1)
     int getLibraryTab() const noexcept { return libraryTab; }
     void setLibraryTab (int tab);
 
     // 画面を GPU (Direct2D) で描くか。false なら CPU (ソフトウェア) で描く。
     // 画面によっては (別の GPU につながったモニターなど) GPU のほうが遅く、アニメーションがガタつくことがあるため、選べるようにした
     bool getGpuRendering() const;
+
+    // フリー演奏で、大きなメトロノームを左の大きな枠に出しているか (メトロノームのカードの入れ替えのボタン)
+    bool getFreePlayBigMetronome() const;
+    void setFreePlayBigMetronome (bool big);
     void setGpuRendering (bool useGpu);
 
     // 選べる範囲

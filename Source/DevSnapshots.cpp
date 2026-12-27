@@ -20,6 +20,7 @@
 #include "UI/DebugLogPanel.h"
 #include "AppLog.h"
 #include "UI/TunerPanel.h"
+#include "Library/FreePlayStore.h"
 #include "AppSettings.h"
 
 namespace
@@ -144,10 +145,13 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
         {
             theme.setMode (mode);
 
-            SessionListScreen screen (library, setlistStore, theme, listSettings);
+            auto screenOwner = std::make_unique<SessionListScreen> (library, setlistStore, theme, listSettings);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+            auto& screen = *screenOwner;
+
             screen.showTab (SessionListScreen::Tab::sessions);
             screen.setSize (1280, 800);
             screen.setVisible (true);
+
 
             const auto file = folder.getChildFile (mode == ThemeMode::Normal ? "list_normal.png" : "list_deathmetal.png");
             if (savePng (screen.createComponentSnapshot (screen.getLocalBounds(), true, 1.0f), file))
@@ -282,7 +286,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 const juce::String suffix = colour == ColourTheme::Light ? "_light.png"
                                           : colour == ColourTheme::Oled  ? "_oled.png" : "_dark.png";
 
-                SessionListScreen list (library, setlistStore, theme, listSettings);
+                auto listOwner = std::make_unique<SessionListScreen> (library, setlistStore, theme, listSettings);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                auto& list = *listOwner;
                 list.showTab (SessionListScreen::Tab::sessions);
                 snap (list, 1280, 800, "list" + suffix);
                 snap (list, 1920, 1080, "list_wide" + suffix);   // 大きな画面: 列が左に寄り、右に余白が残るか
@@ -299,7 +304,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 list.showKeyboardNavigationForSnapshot();
                 snap (list, 1280, 800, "list_keyboard" + suffix);
 
-                SessionScreen practice (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                auto practiceOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, session);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                auto& practice = *practiceOwner;
                 snap (practice, 1280, 800, "practice" + suffix);
                 snap (practice, 1280, 720, "practice_small" + suffix);   // いちばん小さいウィンドウ: 下の帯が2段になるか
 
@@ -318,7 +324,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     Session pdfSession = session;
                     pdfSession.tab().path = "C:/Tabs/hotel-california.pdf";
                     pdfSession.tabs[(size_t) pdfSession.addTab()].path = "C:/Tabs/hotel-california-backing.pdf";
-                    SessionScreen pdfScreen (engine, store, theme, appSettings, youtube, scoreViewer, pdfSession);
+                    auto pdfScreenOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, pdfSession);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& pdfScreen = *pdfScreenOwner;
                     snap (pdfScreen, 1280, 800, "practice_pdf" + suffix);
                 }
 
@@ -326,7 +333,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 {
                     Session swappedSession = session;
                     swappedSession.videoInMainArea = true;
-                    SessionScreen swapped (engine, store, theme, appSettings, youtube, scoreViewer, swappedSession);
+                    auto swappedOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, swappedSession);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& swapped = *swappedOwner;
                     snap (swapped, 1280, 800, "practice_local_swapped" + suffix);
                 }
 
@@ -362,7 +370,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 {
                     Session empty;
                     empty.title = "New song";
-                    SessionScreen emptyScreen (engine, store, theme, appSettings, youtube, scoreViewer, empty);
+                    auto emptyScreenOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, empty);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& emptyScreen = *emptyScreenOwner;
                     snap (emptyScreen, 1280, 800, "practice_empty" + suffix);
                 }
 
@@ -372,7 +381,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     loadingSession.title = "Loading";
                     loadingSession.sourceType = SourceType::youtube;
                     loadingSession.youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
-                    SessionScreen loadingScreen (engine, store, theme, appSettings, youtube, scoreViewer, loadingSession);
+                    auto loadingScreenOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, loadingSession);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& loadingScreen = *loadingScreenOwner;
                     snap (loadingScreen, 1280, 800, "practice_loading" + suffix);
                 }
 
@@ -384,7 +394,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     offlineSession.title = "Offline";
                     offlineSession.sourceType = SourceType::youtube;
                     offlineSession.youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
-                    SessionScreen offlineScreen (engine, store, theme, appSettings, youtube, scoreViewer, offlineSession);
+                    auto offlineScreenOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, offlineSession);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& offlineScreen = *offlineScreenOwner;
                     offlineScreen.setSize (1280, 800);
                     offlineScreen.setVisible (true);
                     auto image = offlineScreen.createComponentSnapshot (offlineScreen.getLocalBounds(), true, 1.0f);
@@ -402,6 +413,36 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     NetworkMonitor::setForcedOffline (false);
                     if (savePng (image, folder.getChildFile ("practice_offline" + suffix)))
                         log << "wrote practice_offline" << suffix << "\n";
+                }
+
+                // フリー演奏のタブ (一覧の中の練習画面)。保存先は使い捨てのファイルに向ける (本当の free-play.json を書き換えない)
+                {
+                    const juce::TemporaryFile freeFile (".json");
+                    FreePlayStore::fileOverride() = freeFile.getFile();
+                    auto freeListOwner = std::make_unique<SessionListScreen> (library, setlistStore, theme, listSettings);   // 大きいので、スタックに置かない
+                    auto& freeList = *freeListOwner;
+                    freeList.createFreePlay = [&]
+                    {
+                        return std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer,
+                                                                FreePlayStore::load(), SessionOpenContext::forFreePlay());
+                    };
+                    freeList.createTuner = [&] { return std::make_unique<TunerPanel> (engine); };
+                    freeList.showTab (SessionListScreen::Tab::free);
+                    snap (freeList, 1280, 800, "free" + suffix);
+
+                    // 大きなメトロノーム (左の枠に出す)
+                    appSettings.setFreePlayBigMetronome (true);
+                    freeList.showTab (SessionListScreen::Tab::sessions);
+                    freeList.showTab (SessionListScreen::Tab::free);
+                    snap (freeList, 1280, 800, "free_bigmetronome" + suffix);
+                    appSettings.setFreePlayBigMetronome (false);
+
+                    // 一覧でチューナーを開いたところ
+                    freeList.showTab (SessionListScreen::Tab::sessions);
+                    freeList.openTunerForSnapshot();
+                    snap (freeList, 1280, 800, "list_tuner" + suffix);
+                    freeList.showTab (SessionListScreen::Tab::sessions);   // チューナーを閉じる
+                    FreePlayStore::fileOverride() = juce::File();
                 }
 
                 // 新しいセッションを作る画面
@@ -487,7 +528,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 theme.setTextScale (1.2f);
                 theme.setCustomAccent (ThemeManager::parseHex ("#3B82F6"));
 
-                SessionScreen practice (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                auto practiceOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, session);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                auto& practice = *practiceOwner;
                 snap (practice, 1280, 800, "practice_custom.png");
 
                 // 再生バーの針: ふだん / バーの上 / 針の近く (縦に並べて1枚にする)
@@ -527,7 +569,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     pluginSession.toneSlots[1].tonePresetId = namTonePresetId;
                     pluginSession.toneSlots[1].namModelPath = "C:\\NAM\\Plexi Crunch.nam";
                     pluginSession.tab().preset = 1;
-                    SessionScreen pluginPractice (engine, store, theme, appSettings, youtube, scoreViewer, pluginSession);
+                    auto pluginPracticeOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, pluginSession);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& pluginPractice = *pluginPracticeOwner;
                     snap (pluginPractice, 1280, 1000, "practice_tone3000.png");   // 音色の枠の下 (プリセット) まで見えるよう高く
                 }
 
@@ -569,12 +612,14 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 // 設定は一時ファイルなので、作者の設定は変わらない
                 {
                     appSettings.setBottomBarCollapsed (true);
-                    SessionScreen collapsed (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    auto collapsedOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, session);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& collapsed = *collapsedOwner;
                     snap (collapsed, 1280, 800, "practice_bar_collapsed.png");
 
                     // 音源のカードもたたんだとき (「◀」の右端がカードとそろうか)
                     appSettings.setVideoCardCollapsed (true);
-                    SessionScreen bothCollapsed (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    auto bothCollapsedOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, session);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& bothCollapsed = *bothCollapsedOwner;
                     snap (bothCollapsed, 1280, 800, "practice_bar_and_source_collapsed.png");
                     appSettings.setVideoCardCollapsed (false);
                     appSettings.setBottomBarCollapsed (false);
@@ -583,7 +628,8 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                 // 右のパネルを隠したとき (左の大きな枠の左右の余白がそろうか。作者の指示 2026-12-25)
                 {
                     appSettings.setSidePanelVisible (false);
-                    SessionScreen hiddenPanel (engine, store, theme, appSettings, youtube, scoreViewer, session);
+                    auto hiddenPanelOwner = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer, session);   // 大きいので、スタックに置かない (Debug で 1 MB を超えて落ちた)
+                    auto& hiddenPanel = *hiddenPanelOwner;
                     snap (hiddenPanel, 1280, 800, "practice_panel_hidden.png");
                     appSettings.setSidePanelVisible (true);
                 }

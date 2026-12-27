@@ -236,7 +236,8 @@ juce::var Session::toVar() const
         { "layout",   makeObject ({ { "video_in_main_area", videoInMainArea } }) },
         { "loop",     makeObject ({ { "a_ms", loopStartMs }, { "b_ms", loopEndMs }, { "enabled", loopEnabled } }) },
         { "mixer",    makeObject ({ { "source", mixSource }, { "guitar", mixGuitar }, { "metronome", mixMetronome },
-                                    { "source_muted", muteSource }, { "guitar_muted", muteGuitar } }) },
+                                    { "source_muted", muteSource }, { "guitar_muted", muteGuitar },
+                                    { "metronome_muted", muteMetronome } }) },
         { "tone",     makeObject ({ { "type", tonePresetId == "nam" ? "nam" : tonePresetId == "tone3000" ? "vst3" : "builtin" },
                                     { "preset_id", tonePresetId },
                                     { "nam_model", namModelPath },
@@ -315,6 +316,7 @@ Session Session::fromVar (const juce::var& value)
     s.mixMetronome = getOr<double> (mixer["metronome"], 0.8);
     s.muteSource = getOr<bool> (mixer["source_muted"], false);
     s.muteGuitar = getOr<bool> (mixer["guitar_muted"], false);
+    s.muteMetronome = getOr<bool> (mixer["metronome_muted"], false);
 
     const auto& tone = value["tone"];
     s.tonePresetId = getOr<juce::String> (tone["preset_id"], "clean-01");

@@ -37,7 +37,7 @@ AppSettings::AppSettings (juce::PropertiesFile& f)
     scoreBarsPerRow = file.getIntValue (scoreBarsPerRowKey, 0);
     if (scoreBarsPerRow != 0)
         scoreBarsPerRow = juce::jlimit (2, 6, scoreBarsPerRow);
-    libraryTab = juce::jlimit (0, 1, file.getIntValue (libraryTabKey, 0));
+    libraryTab = juce::jlimit (0, 2, file.getIntValue (libraryTabKey, 0));
 }
 
 bool AppSettings::getGpuRendering() const
@@ -53,8 +53,18 @@ void AppSettings::setGpuRendering (bool useGpu)
 void AppSettings::setLibraryTab (int tab)
 {
     // 一覧のタブを押したときだけ変わるので、知らせは出さずに保存する
-    libraryTab = juce::jlimit (0, 1, tab);
+    libraryTab = juce::jlimit (0, 2, tab);
     file.setValue (libraryTabKey, libraryTab);
+}
+
+bool AppSettings::getFreePlayBigMetronome() const
+{
+    return file.getBoolValue ("freePlayBigMetronome", false);
+}
+
+void AppSettings::setFreePlayBigMetronome (bool big)
+{
+    file.setValue ("freePlayBigMetronome", big);   // ボタンを押したときだけ変わるので、知らせは出さない
 }
 
 bool AppSettings::getVideoCardCollapsed() const

@@ -15,8 +15,12 @@
 #include "SetlistPanel.h"
 #include "SmoothScroll.h"
 
+class SessionScreen;   // フリー演奏 (SessionScreen の isFreePlay の形)
+class TunerPanel;
+class DimOverlay;
+
 // 起動直後の画面。保存済みのセッションを選んで開く (設計書 4.1 の 1)
-// 上部のタブで「セッション」と「セットリスト」を切り替える (setlist-mode.md 4.1)
+// 上部のタブで「セットリスト」「セッション」「フリー演奏」を切り替える (setlist-mode.md 4.1。フリー演奏は作者の指示 2026-12-27)
 class SessionListScreen final : public juce::Component,
                                 private juce::ListBoxModel,
                                 private juce::ChangeListener
@@ -31,8 +35,19 @@ public:
     std::function<void (const juce::String& setlistId, int entryIndex)> onPlaySetlist;
     std::function<void()> onOpenSettings;
 
-    enum class Tab { sessions = 0, setlists = 1 };
+    // フリー演奏のタブの中身 (MainComponent が作る。音源・タブ譜の無い SessionScreen)。タブを離れると消す
+    std::function<std::unique_ptr<SessionScreen>()> createFreePlay;
+    std::function<void (bool shown)> onFreePlayShown;   // ギターの音を出す・止める (フリー演奏のタブの間だけ出す)
+    // チューナー (帯の右の音叉。作者の指示 2026-12-27: 練習画面以外でも出す)。MainComponent が作る
+    std::function<std::unique_ptr<TunerPanel>()> createTuner;
+
+    // 値はアプリの設定に残す番号 (前からの 0・1 を変えない)。帯の並びは左から セットリスト・セッション・フリー演奏
+    enum class Tab { sessions = 0, setlists = 1, free = 2 };
     void showTab (Tab tab);
+    Tab getCurrentTab() const noexcept { return currentTab; }
+    bool isFreePlayShown() const noexcept { return freePlay != nullptr; }
+    void refreshNativeViews();   // 重ねた画面を開いた・閉じた: フリー演奏の VST の画面 (別の窓) を隠す・出す
+    void openTunerForSnapshot() { toggleTuner(); }   // 開発用 (DevSnapshots): 一覧でチューナーを開く
     void openFirstSetlistForSnapshot();   // 開発用 (DevSnapshots): 1つ目のセットリストを開き、追加パネルを出す
 
     void paint (juce::Graphics& g) override;
@@ -110,10 +125,18 @@ private:
     bool sortAscending = false;
 
     // アプリの名前とテーマの切り替えは、作者のレイアウトに無いので置かない (テーマは設定画面で変える)
-    FixedTextButton sessionsTab, setlistsTab;
+    FixedTextButton sessionsTab, setlistsTab, freeTab;
+    static int tabPosition (Tab tab) noexcept { return tab == Tab::setlists ? 0 : tab == Tab::sessions ? 1 : 2; }   // 帯の左から何番目か
     juce::ListBox listBox { {}, this };
     SessionFolderList folderList;
     IconButton settingsButton { Icons::settings };   // タブの帯の右の歯車 (枠なし。作者のレイアウト)
+    IconButton tunerButton { Icons::tuner };         // 歯車の左の音叉 (チューナー)
+
+    std::unique_ptr<SessionScreen> freePlay;         // フリー演奏のタブの中身
+    std::unique_ptr<TunerPanel> tunerPanel;          // 一覧で開いたチューナー (フリー演奏のタブでは freePlay が開く)
+    std::unique_ptr<DimOverlay> tunerDim;
+    void toggleTuner();
+    void updateTunerButton();
     IconButton newButton { Icons::plus };   // 一覧の枠の右下の「＋」(新しいセッション)。開く・削除は、行のダブルクリックと右クリックのメニューで
 
     SetlistPanel setlistPanel;
@@ -123,7 +146,7 @@ private:
     juce::Rectangle<int> headerArea;    // 一覧の列の見出し (曲名・アーティスト…)。一覧の枠の中の上
     juce::Rectangle<int> tabBar;        // 「セッション｜セットリスト」のつながった帯 (paint で面・枠・区切りの線を描く)
 
-    // タブの帯の、選んでいるほうの塗り。0 = 左 (セッション)、1 = 右 (セットリスト)。
+    // タブの帯の、選んでいるほうの塗り。帯の左から 0 = セットリスト、1 = セッション、2 = フリー演奏 (tabPosition)。
     // 押すと、選んだほうの塗りが真ん中からぼかしながら広がって現れ (フェードイン)、前のほうは同じように消える (作者の指示)
     // 動きは、画面の書き換えの合図 (frameVBlank) ごとに「押してからの経過時間」で決める (画面が 60 Hz でも 144 Hz でも同じ速さ)
     float tabHighlight = 0.0f, tabHighlightTarget = 0.0f;

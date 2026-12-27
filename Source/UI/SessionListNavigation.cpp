@@ -1,5 +1,7 @@
 #include "SessionListScreen.h"
 #include "../Text.h"
+#include "SessionScreen.h"
+#include "TunerPanel.h"
 
 // 一覧画面のキーボード操作 (作者の指示)
 //   矢印: 選ぶ場所を、押した向きのいちばん近い場所へ動かす (SpatialNavigation)
@@ -37,6 +39,8 @@ std::vector<SessionListScreen::NavTarget> SessionListScreen::collectNavTargets()
     // いちばん上: タブと設定
     targets.push_back ({ "tab:sessions", sessionsTab.getBounds(), nullptr, true, {}, [this] { showTab (Tab::sessions); } });
     targets.push_back ({ "tab:setlists", setlistsTab.getBounds(), nullptr, true, {}, [this] { showTab (Tab::setlists); } });
+    targets.push_back ({ "tab:free", freeTab.getBounds(), nullptr, true, {}, [this] { showTab (Tab::free); } });
+    addButton ("tuner", tunerButton);
     addButton ("settings", settingsButton);
 
     if (currentTab == Tab::sessions)
@@ -63,7 +67,7 @@ std::vector<SessionListScreen::NavTarget> SessionListScreen::collectNavTargets()
         }
         addButton ("new", newButton);
     }
-    else
+    else if (currentTab == Tab::setlists)
     {
         // セットリストのカード: 見出し (Enter で開く・閉じる)、「通しで再生」、「•••」(Enter でメニュー。作者の指示)、
         // 開いていれば曲の行・「ここから再生」・「＋ 曲を追加」
@@ -157,6 +161,22 @@ bool SessionListScreen::keyPressed (const juce::KeyPress& key)
 {
     using SpatialNavigation::Direction;
 
+    // 一覧で開いたチューナーは Esc で閉じる
+    if (key == juce::KeyPress::escapeKey && tunerPanel != nullptr)
+    {
+        toggleTuner();
+        return true;
+    }
+
+    // Ctrl+Tab: 上のタブを左から順に (セットリスト → セッション → フリー演奏 → セットリスト)。Ctrl+Shift+Tab で逆へ (作者の指示 2026-12-27)
+    if (key.getKeyCode() == juce::KeyPress::tabKey && key.getModifiers().isCtrlDown())
+    {
+        const auto step = key.getModifiers().isShiftDown() ? 2 : 1;   // 3 つなので、2 つ進む = 1 つ戻る
+        const auto next = (tabPosition (currentTab) + step) % 3;
+        showTab (next == 0 ? Tab::setlists : next == 1 ? Tab::sessions : Tab::free);
+        return true;
+    }
+
     if (key == juce::KeyPress::upKey)    { moveNavigation (Direction::up);    return true; }
     if (key == juce::KeyPress::downKey)  { moveNavigation (Direction::down);  return true; }
     if (key == juce::KeyPress::leftKey)  { moveNavigation (Direction::left);  return true; }
@@ -201,11 +221,12 @@ void SessionListScreen::keepKeyboardFocus()
     // ボタンや一覧は、マウスで押すとキーの入力を自分に移す (一覧は矢印で自分の行を動かし、ボタンは Enter で押される)。
     // 矢印と Enter はこの画面で扱うので、中の部品がキーの入力を取らないようにする (文字を打つ欄は除く)。
     // カードは読み直すと作り直されるので、マウスを押すたびに見直す
-    std::function<void (juce::Component&)> release = [&release] (juce::Component& parent)
+    std::function<void (juce::Component&)> release = [this, &release] (juce::Component& parent)
     {
         for (auto* child : parent.getChildren())
         {
-            if (dynamic_cast<juce::TextEditor*> (child) != nullptr)
+            // 文字を打つ欄と、フリー演奏の画面 (中のつまみ・Esc でチューナーを閉じるなど、自分でキーを使う) はそのまま
+            if (dynamic_cast<juce::TextEditor*> (child) != nullptr || child == freePlay.get())
                 continue;
 
             child->setWantsKeyboardFocus (false);
@@ -225,6 +246,8 @@ void SessionListScreen::keepKeyboardFocus()
         auto* focused = juce::Component::getCurrentlyFocusedComponent();
         if (focused == safe.getComponent() || dynamic_cast<juce::TextEditor*> (focused) != nullptr)
             return;
+        if (safe->freePlay != nullptr && (focused == safe->freePlay.get() || safe->freePlay->isParentOf (focused)))
+            return;   // フリー演奏の画面の中 (つまみの数字の入力など)
 
         // 入力がどこにも無い、またはこの画面の中の部品にあるとき (ほかの窓・ダイアログにあるときは触らない)
         if (focused == nullptr || safe->isParentOf (focused))

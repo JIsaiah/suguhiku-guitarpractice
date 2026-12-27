@@ -1,5 +1,6 @@
 #include "SessionScreen.h"
 #include "../Platform/NetworkMonitor.h"
+#include "../Library/FreePlayStore.h"
 #include "../TimingLog.h"
 #include "AppDialog.h"
 #include "../Platform/MouseState.h"
@@ -321,6 +322,15 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     // プラグインの画面を左の大きな枠に出す・消す (作者の指示): タブ譜・動画のページを隠す・出す
     pluginCard.onPlaceChanged = [this]
     {
+        // フリー演奏: 「プラグインを開く」で左の大きな枠に出したら、大きなメトロノームはカードに戻す
+        if (isFreePlay() && pluginCard.isMainOpen() && freeBigMetronome)
+        {
+            freeBigMetronome = false;
+            settings.setFreePlayBigMetronome (false);
+            freeMetronomeSwapButton.setToggleState (false, juce::dontSendNotification);
+        }
+        if (isFreePlay())
+            repaint();
         resized();
         placeWebViews();
     };
@@ -409,6 +419,11 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     guitarMuteButton.setTooltip ("ギターの音を消します"_jp);
     guitarMuteButton.onClick = [this] { toggleGuitarMute(); };
 
+    // メトロノームのミュート (作者の画像 2026-12-27。前は付けていなかった)
+    metronomeMuteButton.setClickingTogglesState (false);
+    metronomeMuteButton.setTooltip ("メトロノームの音を消します (ドットは動きます)"_jp);
+    metronomeMuteButton.onClick = [this] { toggleMetronomeMute(); };
+
     // タブ譜の音 (MIDI): 今のファイルの .gp のタブのトラック (最大 5 行。名前はタブの名前)。
     // 音はタブ譜のページ (WebView) から出る (YouTube と同じく、アプリのミキサーは通らない)
     for (int i = 0; i < Session::maxTabs; ++i)
@@ -447,7 +462,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     metronomeGainSlider.onValueChange = [this]
     {
         session.mixMetronome = metronomeGainSlider.getValue();
-        engine.setMetronomeGain ((float) session.mixMetronome);
+        applyMetronomeGain();
     };
 
     // ダブルクリックで 100% に戻す (作者の指示。前は保存されている音量に戻していた)
@@ -460,6 +475,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     // 保存されているミュートの状態をボタンに出す (音への反映は applySessionToEngine と sendTabTracks で行う)
     sourceMuteButton.setToggleState (session.muteSource, juce::dontSendNotification);
     guitarMuteButton.setToggleState (session.muteGuitar, juce::dontSendNotification);
+    metronomeMuteButton.setToggleState (session.muteMetronome, juce::dontSendNotification);
 
     //==== 右: テンポ (BPM) とずらし ====
     bpmLabel.setText ("BPM", juce::dontSendNotification);
@@ -707,7 +723,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
              &toneHeading, &toneButtons[0], &toneButtons[1], &toneButtons[2], &toneButtons[3],
              &toneSummaryLabel, &toneDetailButton, &presetLabel, &presetButtons[0], &presetButtons[1], &presetButtons[2],
              &mixerHeading, &sourceGainLabel, &guitarGainLabel, &metronomeGainLabel,
-             &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &sourceMuteButton, &guitarMuteButton,
+             &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &sourceMuteButton, &guitarMuteButton, &metronomeMuteButton,
              &offsetHeading, &bpmLabel, &bpmSlider, &tapButton, &scoreOffsetLabel, &scoreOffsetControl, &offsetLabel, &offsetControl })
         sideContent.addAndMakeVisible (c);
 
@@ -781,6 +797,8 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     loadSource();
     setUpYouTube();
     loadScore();
+    if (isFreePlay())
+        setUpFreePlay();
     startTimerHz (30);
     updateLoading();   // 音源もタブ譜も無いときなどは、すぐに消す
 
@@ -810,6 +828,13 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
 
 SessionScreen::~SessionScreen()
 {
+    // フリー演奏: 最後の変更を保存し、鳴らしていたメトロノームを止める (タブを切り替えた・アプリを閉じた)
+    if (isFreePlay())
+    {
+        saveFreePlayIfChanged();
+        engine.setMetronomeSolo (false);
+    }
+
     settings.removeChangeListener (this);
     if (auto* network = NetworkMonitor::getInstance())
         network->removeChangeListener (this);
@@ -877,7 +902,7 @@ void SessionScreen::applySessionToEngine()
     setUpPluginSlots();
     applySourceGain();
     applyGuitarGain();
-    engine.setMetronomeGain ((float) session.mixMetronome);
+    applyMetronomeGain();
     engine.setSpeed (session.speedPercent / 100.0);
     engine.setBpm (session.bpm);
     engine.setMetronomeEnabled (false);
@@ -1998,7 +2023,7 @@ void SessionScreen::markSaved()
 
 void SessionScreen::recordPracticeIfLongEnough()
 {
-    if (practiceRecorded || openContext.isSetlist()
+    if (practiceRecorded || openContext.isSetlist() || isFreePlay()   // フリー演奏はセッションの一覧に無い
         || juce::Time::getMillisecondCounterHiRes() - openedAtMs < practiceRecordAfterMs)
         return;
 
@@ -2072,6 +2097,10 @@ Session SessionScreen::sessionForDisk() const
 
 bool SessionScreen::writeToDisk()
 {
+    // フリー演奏は一覧に出さない。アプリの設定のフォルダの free-play.json に入れる
+    if (isFreePlay())
+        return FreePlayStore::save (sessionForDisk());
+
     auto split = settingsResolver.split (sessionForDisk());
 
     // セットリストで弾いているときは、ファイルの更新日時を変えない (作者の指示: セットリストの曲が、
@@ -2210,6 +2239,15 @@ void SessionScreen::perform (Command command)
 
 bool SessionScreen::keyPressed (const juce::KeyPress& key)
 {
+    // フリー演奏 (一覧の中): 再生・一覧へ戻るなどのキーは無い。Esc はチューナーを閉じるだけ、Enter は TAP。
+    // ほかのキー (Ctrl+Tab で一覧のタブの切り替えなど) は、親の一覧へ回す (false を返すと JUCE が親に渡す)
+    if (isFreePlay())
+    {
+        if (key == juce::KeyPress::escapeKey && tunerPanel != nullptr) { perform (Command::toggleTuner); return true; }
+        if (key == juce::KeyPress::returnKey) { perform (Command::tapTempo); return true; }
+        return false;
+    }
+
     if (key == juce::KeyPress::escapeKey) { handleEscape(); return true; }
     if (key == juce::KeyPress::spaceKey)  { perform (Command::togglePlay); return true; }
     if (key == juce::KeyPress::returnKey) { perform (Command::tapTempo); return true; }
@@ -2629,6 +2667,9 @@ void SessionScreen::updateMetronomeDots (double positionBeats)
     engine.setMetronomeBeatsPerBar (scoreBars ? 4 : session.meterNumerator);   // 1拍目を強く鳴らす間隔
     const auto active = running ? where.beatInBar : -1;
     metronomeDots.setState (where.signature.numerator, where.signature.denominator, active);
+
+    if (isFreePlay())
+        freeBigDots.setState (where.signature.numerator, where.signature.denominator, active);
 
     if (bigMetronome != nullptr)
     {
@@ -3289,6 +3330,20 @@ void SessionScreen::toggleGuitarMute()
     guitarMuteButton.setToggleState (session.muteGuitar, juce::dontSendNotification);
     applyGuitarGain();
     setStatus (session.muteGuitar ? "ギターをミュートしました"_jp : juce::String());
+}
+
+void SessionScreen::toggleMetronomeMute()
+{
+    session.muteMetronome = ! session.muteMetronome;
+    metronomeMuteButton.setToggleState (session.muteMetronome, juce::dontSendNotification);
+    applyMetronomeGain();
+}
+
+void SessionScreen::applyMetronomeGain()
+{
+    // ギターのミュートと同じく、スライダーの値 (session.mixMetronome) は変えない
+    engine.setMetronomeGain (session.muteMetronome ? 0.0f : (float) session.mixMetronome);
+    metronomeGainSlider.setAlpha (session.muteMetronome ? 0.5f : 1.0f);
 }
 
 void SessionScreen::applyGuitarGain()
@@ -4211,6 +4266,8 @@ void SessionScreen::toggleTuner()
         showOverlay (nullptr);
         tunerButton.setToggleState (false, juce::dontSendNotification);
         resized();   // 隠していた動画とタブ譜を戻す
+        if (onTunerOpenChanged != nullptr)
+            onTunerOpenChanged (false);
         return;
     }
 
@@ -4232,6 +4289,8 @@ void SessionScreen::toggleTuner()
     tunerButton.setToggleState (true, juce::dontSendNotification);
     resized();
     grabKeyboardFocus();   // Esc で閉じられるように (タブ譜のページがキーを持っていることがある)
+    if (onTunerOpenChanged != nullptr)
+        onTunerOpenChanged (true);
 }
 
 // 後ろの画面を少し暗くして、目が重ねたパネルに行くようにする。panel が nullptr なら幕を外す
@@ -4280,6 +4339,10 @@ void SessionScreen::selectTone (int index, bool fromUser)
         // ウィンドウは、カードの「ウィンドウを開く」ボタンで開く
         if (fromUser)
             pluginScrollPending = true;
+
+        // フリー演奏: VST の画面を左の大きな枠に出す (作者の画像 2026-12-27)
+        if (fromUser && isFreePlay())
+            openFreePluginView();
 
         // 選んだ VST を、プリセット 1 にする (作者の指示)。まだ読み込み中なら、読み込めたときに
         if (fromUser)
@@ -4518,6 +4581,9 @@ void SessionScreen::updateToneSummary()
 
     // NAM を選んでいるときだけ、はっきり表示する
     toneSummaryLabel.setAlpha (session.tonePresetId == namTonePresetId ? 1.0f : 0.5f);
+
+    if (isFreePlay())
+        repaint (freeMainArea);   // 左の大きな枠の音色の名前
 }
 
 void SessionScreen::toggleTonePanel()
@@ -4708,6 +4774,18 @@ void SessionScreen::timerCallback()
 
     recordPracticeIfLongEnough();
 
+    // フリー演奏: 変えた設定を 1 秒ごとに保存する (保存のボタンは無い)。使わない部品が出てきたら隠す
+    if (isFreePlay())
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (now - freeSaveCheckedAtMs >= 1000.0)
+        {
+            freeSaveCheckedAtMs = now;
+            saveFreePlayIfChanged();
+            hidePracticeOnlyComponents();
+        }
+    }
+
     const auto dirty = isDirty();
     saveButton.setMarked (dirty);   // 未保存の変更があると、右上に印
     saveButton.setTooltip (dirty ? "保存 (Ctrl+S)。保存していない変更があります"_jp : "保存 (Ctrl+S)"_jp);
@@ -4797,6 +4875,8 @@ void SessionScreen::releasePluginCreation()
 void SessionScreen::paint (juce::Graphics& g)
 {
     g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+    if (isFreePlay())
+        paintFreeMain (g);
 
     // 「読み込み中…」を消した練習画面を描いた: 次のメッセージで VST を作り始める
     // (描いている途中で作り始めると、作り終えるまで画面に出ないため、描き終えてから)
@@ -4902,69 +4982,75 @@ void SessionScreen::applyBottomBarShift()
 
 void SessionScreen::resized()
 {
-    auto area = getLocalBounds().reduced (12);
+    // フリー演奏は一覧の中 (一覧が余白を取ってある) に置くので、まわりの余白は取らない
+    auto area = getLocalBounds().reduced (isFreePlay() ? 0 : 12);
 
-    //==== 上部 (作者のレイアウト): 「<」、曲名 — アーティスト名、(状態)、チューナー、保存、設定 ====
-    auto top = area.removeFromTop (44);
-    backButton.setBounds (top.removeFromLeft (48));
-    top.removeFromLeft (16);
-    settingsButton.setBounds (top.removeFromRight (44));   // 正方形 (上の帯の高さ)
-    top.removeFromRight (8);
-    saveButton.setBounds (top.removeFromRight (44));    // 正方形のアイコン (設定と同じ。作者の指示)
-    top.removeFromRight (8);
-    tunerButton.setBounds (top.removeFromRight (44));
-    top.removeFromRight (12);
-
-    // 曲名は文字の幅だけ取り、その右にアーティスト名。残りに状態 (「保存しました」など) を右寄せで出す
+    // フリー演奏には上の帯 (曲名・保存など) は無い
+    if (! isFreePlay())
     {
-        const auto textWidth = [] (juce::Label& label)
-        {
-            // 描くときと同じ Font で測る (文字の大きさの倍率・今のテーマの書体が入る)
-            juce::GlyphArrangement glyphs;
-            glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
-            return (int) std::ceil (glyphs.getBoundingBox (0, -1, true).getWidth()) + 12;   // ラベルの左右の余白
-        };
-        // 文字の形 (インク) の左右の端。ラベルの左端からの位置 (左の余白を含む)
-        const auto inkRange = [] (juce::Label& label)
-        {
-            juce::GlyphArrangement glyphs;
-            glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
-            const auto box = glyphs.getBoundingBox (0, -1, false);
-            const auto left = (float) label.getBorderSize().getLeft();
-            return juce::Range<float> (left + box.getX(), left + box.getRight());
-        };
-        const auto half = top.getWidth() / 2;
-        titleLabel.setBounds (top.removeFromLeft (juce::jmin (half, textWidth (titleLabel))));
+        //==== 上部 (作者のレイアウト): 「<」、曲名 — アーティスト名、(状態)、チューナー、保存、設定 ====
+        auto top = area.removeFromTop (44);
+        backButton.setBounds (top.removeFromLeft (48));
+        top.removeFromLeft (16);
+        settingsButton.setBounds (top.removeFromRight (44));   // 正方形 (上の帯の高さ)
+        top.removeFromRight (8);
+        saveButton.setBounds (top.removeFromRight (44));    // 正方形のアイコン (設定と同じ。作者の指示)
+        top.removeFromRight (8);
+        tunerButton.setBounds (top.removeFromRight (44));
+        top.removeFromRight (12);
 
-        // 「—」の左右の間隔を同じにする (作者の指示): 曲名の文字の右端 → 間隔 → 「—」→ 間隔 → アーティスト名
-        if (artistLabel.getText().isNotEmpty())
+        // 曲名は文字の幅だけ取り、その右にアーティスト名。残りに状態 (「保存しました」など) を右寄せで出す
         {
-            constexpr float gap = 10.0f;
-            const auto titleRight = (float) titleLabel.getX()
-                                  + juce::jmin ((float) titleLabel.getWidth(), inkRange (titleLabel).getEnd());
-            const auto dash = inkRange (artistDashLabel);
-            const auto dashX = juce::roundToInt (titleRight + gap - dash.getStart());
-            artistDashLabel.setBounds (dashX, top.getY(), (int) std::ceil (dash.getEnd()) + 2, top.getHeight());
+            const auto textWidth = [] (juce::Label& label)
+            {
+                // 描くときと同じ Font で測る (文字の大きさの倍率・今のテーマの書体が入る)
+                juce::GlyphArrangement glyphs;
+                glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
+                return (int) std::ceil (glyphs.getBoundingBox (0, -1, true).getWidth()) + 12;   // ラベルの左右の余白
+            };
+            // 文字の形 (インク) の左右の端。ラベルの左端からの位置 (左の余白を含む)
+            const auto inkRange = [] (juce::Label& label)
+            {
+                juce::GlyphArrangement glyphs;
+                glyphs.addLineOfText (label.getLookAndFeel().getLabelFont (label), label.getText(), 0.0f, 0.0f);
+                const auto box = glyphs.getBoundingBox (0, -1, false);
+                const auto left = (float) label.getBorderSize().getLeft();
+                return juce::Range<float> (left + box.getX(), left + box.getRight());
+            };
+            const auto half = top.getWidth() / 2;
+            titleLabel.setBounds (top.removeFromLeft (juce::jmin (half, textWidth (titleLabel))));
 
-            const auto artistX = juce::roundToInt ((float) dashX + dash.getEnd() + gap - inkRange (artistLabel).getStart());
-            top.removeFromLeft (juce::jmax (0, artistX - top.getX()));
-            artistLabel.setBounds (top.removeFromLeft (juce::jmin (top.getWidth() / 2, textWidth (artistLabel))));
+            // 「—」の左右の間隔を同じにする (作者の指示): 曲名の文字の右端 → 間隔 → 「—」→ 間隔 → アーティスト名
+            if (artistLabel.getText().isNotEmpty())
+            {
+                constexpr float gap = 10.0f;
+                const auto titleRight = (float) titleLabel.getX()
+                                      + juce::jmin ((float) titleLabel.getWidth(), inkRange (titleLabel).getEnd());
+                const auto dash = inkRange (artistDashLabel);
+                const auto dashX = juce::roundToInt (titleRight + gap - dash.getStart());
+                artistDashLabel.setBounds (dashX, top.getY(), (int) std::ceil (dash.getEnd()) + 2, top.getHeight());
+
+                const auto artistX = juce::roundToInt ((float) dashX + dash.getEnd() + gap - inkRange (artistLabel).getStart());
+                top.removeFromLeft (juce::jmax (0, artistX - top.getX()));
+                artistLabel.setBounds (top.removeFromLeft (juce::jmin (top.getWidth() / 2, textWidth (artistLabel))));
+            }
+            else
+            {
+                artistDashLabel.setBounds ({});
+                artistLabel.setBounds ({});
+            }
+            top.removeFromLeft (12);
+            statusLabel.setBounds (top);
         }
-        else
-        {
-            artistDashLabel.setBounds ({});
-            artistLabel.setBounds ({});
-        }
-        top.removeFromLeft (12);
-        statusLabel.setBounds (top);
+
+        area.removeFromTop (12);
+
     }
-
-    area.removeFromTop (12);
 
     // 右のパネルを隠しているとき (動画を左右いっぱいにしているときを除く): 左の大きな枠・再生バー・下の帯の左右を
     // 同じ余白 (hiddenPanelMargin) にそろえる。右の余白には「<」を置く (下の「右のパネルと境目」)。
     // 12 はウィンドウのまわりの余白 (getLocalBounds().reduced (12)) で、もう引いてある
-    if (! sidePanelVisible && ! videoFillsWidth())
+    if (! sidePanelVisible && ! videoFillsWidth() && ! isFreePlay())
     {
         area.removeFromLeft (hiddenPanelMargin - 12);
         area.removeFromRight (hiddenPanelMargin - 12);
@@ -4974,140 +5060,152 @@ void SessionScreen::resized()
     // そのぶん左も同じだけあけ、左の大きな枠の左端・右のパネルのカードの右端・下の帯の左右を、
     // ウィンドウの端から同じ間隔にそろえる (作者の指示 2026-12-25)
     const int scrollReserve = sideScroll.getScrollBarThickness() + 2;
-    if (sidePanelVisible)
+    if (sidePanelVisible && ! isFreePlay())
         area.reduce (scrollReserve, 0);
 
-    //==== 下部: 「再生／速度／メトロノーム／ループ」のグループ。それぞれ上に見出し、間に区切り線 ====
-    // 作者のレイアウト: 左から「速度 | ループ | メトロノーム | 再生」。
-    // 1段に入らない狭いウィンドウでは2段にする (作者の指示): 上「速度 | ループ」、下「メトロノーム | 再生」。
-    // 2段のときは、ボタンを低くし、どのボタンも同じ幅にする
-    constexpr int gap = 6, groupGap = 28;
-    constexpr int playWidth = 84 * 5 + gap * 4;   // 頭へ・戻る・再生・進む・最後へ
-    constexpr int dotsWidth = 116;   // 拍子 ("4/4") とドット。拍子の数が多いときは、ドットを小さくして収める
-    constexpr int metronomeWidth = 120 + 84 + dotsWidth + gap * 2;
-    constexpr int loopWidth = 96 + 96 + 96 + gap * 2;
-    constexpr int minSpeedWidth = 160;
-    bottomTwoRows = area.getWidth() - 28 < minSpeedWidth + loopWidth + metronomeWidth + playWidth + groupGap * 3;
-    constexpr int rowGap = 10;
-    bottomBarHeight = bottomTwoRows ? 2 * (20 + 2 + 36) + rowGap + 16 : 84;
-
-    // たたみ終わっていれば帯の高さは取らない (動画・タブ譜が下まで伸びる)。たたんでいる途中は、帯の場所に置いたまま右へずらす
-    const bool barHidden = isBottomBarHidden();
-    if (barHidden)
+    // たたみ終わっていれば帯の高さは取らない。フリー演奏には下の帯は無い
+    const bool barHidden = isFreePlay() || isBottomBarHidden();
+    if (isFreePlay())
     {
-        bottomBarArea = area.withTop (area.getBottom() - bottomBarHeight);
+        bottomBarArea = {};
+        bottomDividers.clear();
+        bottomBarRestArea = {};
+        bottomRestDividers.clear();
     }
     else
     {
-        bottomBarArea = area.removeFromBottom (bottomBarHeight);
-        area.removeFromBottom (12);
-    }
-    auto bottom = bottomBarArea.reduced (DesignTokens::Space::md, DesignTokens::Space::sm);   // カードの内側の余白 (デザイン仕様 2 章)
-    bottomDividers.clear();
+        //==== 下部: 「再生／速度／メトロノーム／ループ」のグループ。それぞれ上に見出し、間に区切り線 ====
+        // 作者のレイアウト: 左から「速度 | ループ | メトロノーム | 再生」。
+        // 1段に入らない狭いウィンドウでは2段にする (作者の指示): 上「速度 | ループ」、下「メトロノーム | 再生」。
+        // 2段のときは、ボタンを低くし、どのボタンも同じ幅にする
+        constexpr int gap = 6, groupGap = 28;
+        constexpr int playWidth = 84 * 5 + gap * 4;   // 頭へ・戻る・再生・進む・最後へ
+        constexpr int dotsWidth = 116;   // 拍子 ("4/4") とドット。拍子の数が多いときは、ドットを小さくして収める
+        constexpr int metronomeWidth = 120 + 84 + dotsWidth + gap * 2;
+        constexpr int loopWidth = 96 + 96 + 96 + gap * 2;
+        constexpr int minSpeedWidth = 160;
+        bottomTwoRows = area.getWidth() - 28 < minSpeedWidth + loopWidth + metronomeWidth + playWidth + groupGap * 3;
+        constexpr int rowGap = 10;
+        bottomBarHeight = bottomTwoRows ? 2 * (20 + 2 + 36) + rowGap + 16 : 84;
 
-    const auto place = [] (juce::Rectangle<int>& row, juce::Component& c, int width)
-    {
-        c.setBounds (row.removeFromLeft (width));
-        row.removeFromLeft (gap);
-    };
-
-    // 見出し (20px) と、その下に部品の行 (残り)。divider: 後ろにグループの間 (区切り線) を取る
-    const auto group = [this] (juce::Rectangle<int>& row, SectionHeading& heading, int width, int sectionGap, bool divider)
-    {
-        auto g = row.removeFromLeft (width);
-        heading.setBounds (g.removeFromTop (20));
-        g.removeFromTop (DesignTokens::Space::xxs);
-
-        if (divider)
+        // たたみ終わっていれば帯の高さは取らない (動画・タブ譜が下まで伸びる)。たたんでいる途中は、帯の場所に置いたまま右へずらす
+        if (barHidden)
         {
-            bottomDividers.push_back ({ row.getX() + sectionGap / 2, row.getY() + 4, 1, row.getHeight() - 8 });
-            row.removeFromLeft (sectionGap);
+            bottomBarArea = area.withTop (area.getBottom() - bottomBarHeight);
         }
-        return g;
-    };
+        else
+        {
+            bottomBarArea = area.removeFromBottom (bottomBarHeight);
+            area.removeFromBottom (12);
+        }
+        auto bottom = bottomBarArea.reduced (DesignTokens::Space::md, DesignTokens::Space::sm);   // カードの内側の余白 (デザイン仕様 2 章)
+        bottomDividers.clear();
 
-    if (! bottomTwoRows)
-    {
-        const auto speedWidth = juce::jlimit (minSpeedWidth, 360, bottom.getWidth() - playWidth - metronomeWidth - loopWidth - groupGap * 3);
+        const auto place = [] (juce::Rectangle<int>& row, juce::Component& c, int width)
+        {
+            c.setBounds (row.removeFromLeft (width));
+            row.removeFromLeft (gap);
+        };
 
-        // 大きな画面では、速度の幅が上限になっても余白が残る。残りを、帯の左右の端とグループの間 (3か所) に分ける。
-        // 作者の指示で、端を多め (1か所あたり、間の2倍) にする: 端2か所 × 2 + 間3か所 × 1 = 7 つ分に割る
-        const auto spare = juce::jmax (0, bottom.getWidth() - (speedWidth + loopWidth + metronomeWidth + playWidth + groupGap * 3));
-        const auto spareUnit = spare / 7;
-        const auto sectionGap = groupGap + spareUnit;
-        bottom.reduce ((spare - spareUnit * 3) / 2, 0);   // 端の分 (割り切れない端数も、ここで左右に分ける)
+        // 見出し (20px) と、その下に部品の行 (残り)。divider: 後ろにグループの間 (区切り線) を取る
+        const auto group = [this] (juce::Rectangle<int>& row, SectionHeading& heading, int width, int sectionGap, bool divider)
+        {
+            auto g = row.removeFromLeft (width);
+            heading.setBounds (g.removeFromTop (20));
+            g.removeFromTop (DesignTokens::Space::xxs);
 
-        auto speed = group (bottom, speedHeading, speedWidth, sectionGap, true);
-        speedSlider.setBounds (speed);
+            if (divider)
+            {
+                bottomDividers.push_back ({ row.getX() + sectionGap / 2, row.getY() + 4, 1, row.getHeight() - 8 });
+                row.removeFromLeft (sectionGap);
+            }
+            return g;
+        };
 
-        auto loop = group (bottom, loopHeading, loopWidth, sectionGap, true);
-        place (loop, loopStartButton, 96);
-        place (loop, loopEndButton, 96);
-        place (loop, loopButton, 96);
+        if (! bottomTwoRows)
+        {
+            const auto speedWidth = juce::jlimit (minSpeedWidth, 360, bottom.getWidth() - playWidth - metronomeWidth - loopWidth - groupGap * 3);
 
-        auto metronome = group (bottom, metronomeHeading, metronomeWidth, sectionGap, true);
-        place (metronome, metronomeButton, 120);
-        place (metronome, metronomeSoloButton, 84);
-        place (metronome, metronomeDots, dotsWidth);
+            // 大きな画面では、速度の幅が上限になっても余白が残る。残りを、帯の左右の端とグループの間 (3か所) に分ける。
+            // 作者の指示で、端を多め (1か所あたり、間の2倍) にする: 端2か所 × 2 + 間3か所 × 1 = 7 つ分に割る
+            const auto spare = juce::jmax (0, bottom.getWidth() - (speedWidth + loopWidth + metronomeWidth + playWidth + groupGap * 3));
+            const auto spareUnit = spare / 7;
+            const auto sectionGap = groupGap + spareUnit;
+            bottom.reduce ((spare - spareUnit * 3) / 2, 0);   // 端の分 (割り切れない端数も、ここで左右に分ける)
 
-        auto play = group (bottom, playHeading, playWidth, sectionGap, false);
-        for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
-            place (play, *b, 84);
+            auto speed = group (bottom, speedHeading, speedWidth, sectionGap, true);
+            speedSlider.setBounds (speed);
+
+            auto loop = group (bottom, loopHeading, loopWidth, sectionGap, true);
+            place (loop, loopStartButton, 96);
+            place (loop, loopEndButton, 96);
+            place (loop, loopButton, 96);
+
+            auto metronome = group (bottom, metronomeHeading, metronomeWidth, sectionGap, true);
+            place (metronome, metronomeButton, 120);
+            place (metronome, metronomeSoloButton, 84);
+            place (metronome, metronomeDots, dotsWidth);
+
+            auto play = group (bottom, playHeading, playWidth, sectionGap, false);
+            for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
+                place (play, *b, 84);
+        }
+        else
+        {
+            // ボタンの幅 (どれも同じ): 下の段 (メトロノーム3つ + 再生5つ) が入る幅
+            auto row1 = bottom.removeFromTop ((bottom.getHeight() - rowGap) / 2);
+            bottom.removeFromTop (rowGap);
+            auto row2 = bottom;
+            const auto unit = juce::jlimit (60, 110, (row2.getWidth() - groupGap - gap * 6) / 8);
+            const auto metronomeW = unit * 3 + gap * 2, playW = unit * 5 + gap * 4;
+            const auto total = metronomeW + groupGap + playW;
+            const auto inset = juce::jmax (0, (row2.getWidth() - total) / 2);   // 2つの段を、同じ幅で真ん中に
+            row1 = row1.withTrimmedLeft (inset).withWidth (total);
+            row2 = row2.withTrimmedLeft (inset).withWidth (total);
+
+            // 段の間の線
+            bottomDividers.push_back ({ row1.getX(), row1.getBottom() + rowGap / 2, total, 1 });
+
+            const auto loopW = unit * 3 + gap * 2;
+            auto speed = group (row1, speedHeading, total - loopW - groupGap, groupGap, true);
+            speedSlider.setBounds (speed);
+            auto loop = group (row1, loopHeading, loopW, groupGap, false);
+            for (auto* b : std::initializer_list<juce::Component*> { &loopStartButton, &loopEndButton, &loopButton })
+                place (loop, *b, unit);
+
+            auto metronome = group (row2, metronomeHeading, metronomeW, groupGap, true);
+            place (metronome, metronomeButton, unit);
+            place (metronome, metronomeSoloButton, unit);
+            place (metronome, metronomeDots, unit);
+
+            auto play = group (row2, playHeading, playW, groupGap, false);
+            for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
+                place (play, *b, unit);
+        }
+
+        // 「ここから開始」は下の帯に出さない (作者の指示: 再生バーの右クリックで決める)
+        metronomeStartButton.setVisible (false);
+
+        // 帯の右上の ▶ (たたむ)。見出しの行の右端 (どのグループの見出しの文字にも重ならない)
+        // 枠の無いボタンなので、押せる範囲を 40×32 に広げても見た目は同じ (▶ の場所も前と同じ)
+        bottomCollapseButton.setBounds (bottomBarArea.getRight() - 1 - 40, bottomBarArea.getY() - 1, 40, 32);
+
+        // 見出しの欄 (文字は左寄せ、欄はグループの幅いっぱい) が ▶ に重なると、見出しがクリックを取ってしまう
+        // (画面の幅によって、ボタンの左側だけ押せなくなる)。重なる見出しは ▶ の手前で切る
+        for (auto* heading : { &speedHeading, &loopHeading, &metronomeHeading, &playHeading })
+            if (heading->getBounds().intersects (bottomCollapseButton.getBounds()))
+                heading->setBounds (heading->getBounds().withRight (bottomCollapseButton.getX() - 4));
+
+        // 右へたたむ動き: ずらす前の場所を覚えてから、開き具合の分だけ右へずらす (applyBottomBarShift)
+        bottomCollapseButton.setVisible (! barHidden);
+        bottomBarRestArea = bottomBarArea;
+        bottomRestDividers = bottomDividers;
+        bottomBarRestBounds.clear();
+        for (auto* c : bottomBarComponents())
+            bottomBarRestBounds.push_back (c->getBounds());
+        applyBottomBarShift();
+
     }
-    else
-    {
-        // ボタンの幅 (どれも同じ): 下の段 (メトロノーム3つ + 再生5つ) が入る幅
-        auto row1 = bottom.removeFromTop ((bottom.getHeight() - rowGap) / 2);
-        bottom.removeFromTop (rowGap);
-        auto row2 = bottom;
-        const auto unit = juce::jlimit (60, 110, (row2.getWidth() - groupGap - gap * 6) / 8);
-        const auto metronomeW = unit * 3 + gap * 2, playW = unit * 5 + gap * 4;
-        const auto total = metronomeW + groupGap + playW;
-        const auto inset = juce::jmax (0, (row2.getWidth() - total) / 2);   // 2つの段を、同じ幅で真ん中に
-        row1 = row1.withTrimmedLeft (inset).withWidth (total);
-        row2 = row2.withTrimmedLeft (inset).withWidth (total);
-
-        // 段の間の線
-        bottomDividers.push_back ({ row1.getX(), row1.getBottom() + rowGap / 2, total, 1 });
-
-        const auto loopW = unit * 3 + gap * 2;
-        auto speed = group (row1, speedHeading, total - loopW - groupGap, groupGap, true);
-        speedSlider.setBounds (speed);
-        auto loop = group (row1, loopHeading, loopW, groupGap, false);
-        for (auto* b : std::initializer_list<juce::Component*> { &loopStartButton, &loopEndButton, &loopButton })
-            place (loop, *b, unit);
-
-        auto metronome = group (row2, metronomeHeading, metronomeW, groupGap, true);
-        place (metronome, metronomeButton, unit);
-        place (metronome, metronomeSoloButton, unit);
-        place (metronome, metronomeDots, unit);
-
-        auto play = group (row2, playHeading, playW, groupGap, false);
-        for (auto* b : std::initializer_list<juce::Component*> { &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton })
-            place (play, *b, unit);
-    }
-
-    // 「ここから開始」は下の帯に出さない (作者の指示: 再生バーの右クリックで決める)
-    metronomeStartButton.setVisible (false);
-
-    // 帯の右上の ▶ (たたむ)。見出しの行の右端 (どのグループの見出しの文字にも重ならない)
-    // 枠の無いボタンなので、押せる範囲を 40×32 に広げても見た目は同じ (▶ の場所も前と同じ)
-    bottomCollapseButton.setBounds (bottomBarArea.getRight() - 1 - 40, bottomBarArea.getY() - 1, 40, 32);
-
-    // 見出しの欄 (文字は左寄せ、欄はグループの幅いっぱい) が ▶ に重なると、見出しがクリックを取ってしまう
-    // (画面の幅によって、ボタンの左側だけ押せなくなる)。重なる見出しは ▶ の手前で切る
-    for (auto* heading : { &speedHeading, &loopHeading, &metronomeHeading, &playHeading })
-        if (heading->getBounds().intersects (bottomCollapseButton.getBounds()))
-            heading->setBounds (heading->getBounds().withRight (bottomCollapseButton.getX() - 4));
-
-    // 右へたたむ動き: ずらす前の場所を覚えてから、開き具合の分だけ右へずらす (applyBottomBarShift)
-    bottomCollapseButton.setVisible (! barHidden);
-    bottomBarRestArea = bottomBarArea;
-    bottomRestDividers = bottomDividers;
-    bottomBarRestBounds.clear();
-    for (auto* c : bottomBarComponents())
-        bottomBarRestBounds.push_back (c->getBounds());
-    applyBottomBarShift();
 
     //==== 右のパネルと境目 ====
     sideCards.clear();
@@ -5174,7 +5272,7 @@ void SessionScreen::resized()
         constexpr int toneButtonHeight = 44, toneDividerHeight = 17, toneNameHeight = 26, presetRowHeight = 34;
         const int toneHeight = 20 + DesignTokens::Space::sm + toneButtonHeight + toneDividerHeight + (showPlugin ? 0 : toneNameHeight) + 8 + presetRowHeight;
         const int tabRows = (int) midiRowTabs.size();   // タブ譜の音 (MIDI) の行
-        const int mixerHeight = headingHeight + (3 + tabRows) * rowHeight;
+        const int mixerHeight = headingHeight + (isFreePlay() ? 2 : 3 + tabRows) * rowHeight;   // フリー演奏はギターとメトロノームだけ
         tabRowsShown = tabRows;
         constexpr int tempoHeight = headingHeight + 3 * rowHeight + 2 * 4;   // BPM・タブ譜だけ・拍の位置
         const int sourceExtra = headingHeight + DesignTokens::Size::controlMedium + (hasSource() ? 0 : 40);   // 開始・終了位置は再生バーの右クリックで決める (作者の指示)
@@ -5183,68 +5281,73 @@ void SessionScreen::resized()
         constexpr int labelIndent = 16;      // 行の名前を見出しより右へ (作者の画像 2026-12-25)
         constexpr int muteWidth = 36;        // ミュートのアイコンの列
 
-        // 動画はパネルの横幅いっぱいの 16:9 (作者の指示: 縦が短すぎて小さかった)。その下のカードはスクロールするので、
-        // 下に最低 160px (カード1枚ぶんほど) を残すときだけ小さくする
-        constexpr int minVideoHeight = 90, minScrollHeight = 160;
-        const auto videoFor16by9 = juce::roundToInt ((float) (panelWidth - 24) * 9.0f / 16.0f);
-        auto videoHeight = juce::jlimit (minVideoHeight, juce::jmax (minVideoHeight, videoFor16by9),
-                                         right.getHeight() - (sourceExtra + cardChrome) - minScrollHeight);
-
-        // 音源: 見出し (右上にたたむボタン)、動画 (16:9)、その下に URL かファイル名と、外すボタン。
-        // たたんでいるときは見出しだけ
-        // たたむ・広げるときは、開き具合 (videoFold) の分だけの高さにして、カードを上へたたむ (作者の指示)。
-        // 中身はカードの外にはみ出さないよう、カードの高さで切る (動いている間は動画・タブ譜のページを出さない: placeWebViews)
-        const auto openHeight = videoHeight + sourceExtra;
-        const auto fold = videoFold.getValue();
-        const auto shownHeight = 20 + juce::roundToInt ((openHeight - 20) * fold);
-        auto source = card (shownHeight);
-        const auto sourceClip = source.expanded (12, 8);
-        const auto sourceOpen = fold > 0.0;
-        auto sourceHeadingRow = source.removeFromTop (20);
-        // 押せる範囲は 40×28 (見た目は 32×22。visualWidth / visualHeight)。右端と高さの真ん中は前と同じ
-        videoCollapseButton.setBounds (sourceHeadingRow.removeFromRight (32).withSizeKeepingCentre (40, 28));
-        // 見出し (「音源」か「タブ譜」) は文字の幅だけ。そのすぐ右に、入れ替えと「タブ譜を選択」のアイコン (作者の指示)。
-        // アイコンの押せる範囲は 28×28 (見出しの行より少し高い)
-        const auto headingWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (sourceHeading.getFont(), sourceHeading.getText())
-                                                    * AppLookAndFeel::textScale) + 6;
-        sourceHeading.setBounds (sourceHeadingRow.removeFromLeft (juce::jmin (headingWidth, sourceHeadingRow.getWidth())));
-        swapButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
-        scoreChooseButton.setVisible (isSwapped());   // + はカードがタブ譜を出しているときだけ
-        scoreChooseButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
-        source.removeFromTop (4);
-        source.setHeight (openHeight - 24);   // 中身は開いたときの並びのまま (はみ出す分は下で隠す)
-        videoView.setBounds (source.removeFromTop (videoHeight));
-        videoView.setVisible (sourceOpen);
-
-        chooseFileButton.setVisible (! hasSource() && sourceOpen);
-        pasteUrlButton.setVisible (! hasSource() && sourceOpen);
-        sourceInfoLabel.setVisible (hasSource() && sourceOpen);
-        sourceRemoveButton.setVisible (hasSource() && sourceOpen);
-        sourceStartButton.setVisible (false);   // 再生バーの右クリックで決める (作者の指示)
-        sourceEndButton.setVisible (false);
-
-        if (hasSource())
+        // 音源のカード (フリー演奏には無い)
+        if (! isFreePlay())
         {
-            auto row = source.removeFromTop (DesignTokens::Size::controlMedium).withTrimmedTop (DesignTokens::Space::xs);
-            sourceRemoveButton.setBounds (row.removeFromRight (DesignTokens::Size::controlSmall));
-            sourceInfoLabel.setBounds (row);
-        }
-        else
-        {
-            // 音源が無いとき: 動画の下に「ファイルを選ぶ…」「YouTube の URL を貼り付け」
-            // (前は else が下の for の中の if に付いてしまい、ボタンの場所が決まっていなかった)
-            source.removeFromTop (DesignTokens::Space::sm);
-            auto row = source.removeFromTop (DesignTokens::Size::controlMedium);
-            chooseFileButton.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
-            row.removeFromLeft (8);
-            pasteUrlButton.setBounds (row);
-        }
+            // 動画はパネルの横幅いっぱいの 16:9 (作者の指示: 縦が短すぎて小さかった)。その下のカードはスクロールするので、
+            // 下に最低 160px (カード1枚ぶんほど) を残すときだけ小さくする
+            constexpr int minVideoHeight = 90, minScrollHeight = 160;
+            const auto videoFor16by9 = juce::roundToInt ((float) (panelWidth - 24) * 9.0f / 16.0f);
+            auto videoHeight = juce::jlimit (minVideoHeight, juce::jmax (minVideoHeight, videoFor16by9),
+                                             right.getHeight() - (sourceExtra + cardChrome) - minScrollHeight);
 
-        // たたんでいる途中: カードの外に出た部品を隠す
-        for (auto* c : std::initializer_list<juce::Component*> { &videoView, &sourceInfoLabel, &sourceRemoveButton, &sourceStartButton,
-                                                                 &sourceEndButton, &chooseFileButton, &pasteUrlButton })
-            if (c->isVisible() && ! sourceClip.contains (c->getBounds()))
-                c->setVisible (false);
+            // 音源: 見出し (右上にたたむボタン)、動画 (16:9)、その下に URL かファイル名と、外すボタン。
+            // たたんでいるときは見出しだけ
+            // たたむ・広げるときは、開き具合 (videoFold) の分だけの高さにして、カードを上へたたむ (作者の指示)。
+            // 中身はカードの外にはみ出さないよう、カードの高さで切る (動いている間は動画・タブ譜のページを出さない: placeWebViews)
+            const auto openHeight = videoHeight + sourceExtra;
+            const auto fold = videoFold.getValue();
+            const auto shownHeight = 20 + juce::roundToInt ((openHeight - 20) * fold);
+            auto source = card (shownHeight);
+            const auto sourceClip = source.expanded (12, 8);
+            const auto sourceOpen = fold > 0.0;
+            auto sourceHeadingRow = source.removeFromTop (20);
+            // 押せる範囲は 40×28 (見た目は 32×22。visualWidth / visualHeight)。右端と高さの真ん中は前と同じ
+            videoCollapseButton.setBounds (sourceHeadingRow.removeFromRight (32).withSizeKeepingCentre (40, 28));
+            // 見出し (「音源」か「タブ譜」) は文字の幅だけ。そのすぐ右に、入れ替えと「タブ譜を選択」のアイコン (作者の指示)。
+            // アイコンの押せる範囲は 28×28 (見出しの行より少し高い)
+            const auto headingWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (sourceHeading.getFont(), sourceHeading.getText())
+                                                        * AppLookAndFeel::textScale) + 6;
+            sourceHeading.setBounds (sourceHeadingRow.removeFromLeft (juce::jmin (headingWidth, sourceHeadingRow.getWidth())));
+            swapButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
+            scoreChooseButton.setVisible (isSwapped());   // + はカードがタブ譜を出しているときだけ
+            scoreChooseButton.setBounds (sourceHeadingRow.removeFromLeft (28).withSizeKeepingCentre (28, 28));
+            source.removeFromTop (4);
+            source.setHeight (openHeight - 24);   // 中身は開いたときの並びのまま (はみ出す分は下で隠す)
+            videoView.setBounds (source.removeFromTop (videoHeight));
+            videoView.setVisible (sourceOpen);
+
+            chooseFileButton.setVisible (! hasSource() && sourceOpen);
+            pasteUrlButton.setVisible (! hasSource() && sourceOpen);
+            sourceInfoLabel.setVisible (hasSource() && sourceOpen);
+            sourceRemoveButton.setVisible (hasSource() && sourceOpen);
+            sourceStartButton.setVisible (false);   // 再生バーの右クリックで決める (作者の指示)
+            sourceEndButton.setVisible (false);
+
+            if (hasSource())
+            {
+                auto row = source.removeFromTop (DesignTokens::Size::controlMedium).withTrimmedTop (DesignTokens::Space::xs);
+                sourceRemoveButton.setBounds (row.removeFromRight (DesignTokens::Size::controlSmall));
+                sourceInfoLabel.setBounds (row);
+            }
+            else
+            {
+                // 音源が無いとき: 動画の下に「ファイルを選ぶ…」「YouTube の URL を貼り付け」
+                // (前は else が下の for の中の if に付いてしまい、ボタンの場所が決まっていなかった)
+                source.removeFromTop (DesignTokens::Space::sm);
+                auto row = source.removeFromTop (DesignTokens::Size::controlMedium);
+                chooseFileButton.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
+                row.removeFromLeft (8);
+                pasteUrlButton.setBounds (row);
+            }
+
+            // たたんでいる途中: カードの外に出た部品を隠す
+            for (auto* c : std::initializer_list<juce::Component*> { &videoView, &sourceInfoLabel, &sourceRemoveButton, &sourceStartButton,
+                                                                     &sourceEndButton, &chooseFileButton, &pasteUrlButton })
+                if (c->isVisible() && ! sourceClip.contains (c->getBounds()))
+                    c->setVisible (false);
+
+        }
 
         //==== ここから下はスクロールする部分: 音色、(TONE3000)、ミキサー、テンポ ====
         sideScroll.setBounds (right.withTrimmedRight (-scrollReserve));   // スクロールバーは右の余白の中の列に出す
@@ -5319,6 +5422,8 @@ void SessionScreen::resized()
                                           { &guitarGainLabel, &guitarGainSlider },
                                           { &metronomeGainLabel, &metronomeGainSlider } })
             {
+                if (isFreePlay() && slider == &sourceGainSlider)
+                    continue;   // フリー演奏には音源が無い
                 auto row = mixer.removeFromTop (rowHeight);
                 label->setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
                 // ミュートはスピーカーのアイコン (作者の画像 2026-12-25)。押せる所は 32×行の高さ
@@ -5327,6 +5432,8 @@ void SessionScreen::resized()
                     sourceMuteButton.setBounds (muteArea.withTrimmedLeft (4));
                 if (slider == &guitarGainSlider)
                     guitarMuteButton.setBounds (muteArea.withTrimmedLeft (4));
+                if (slider == &metronomeGainSlider)
+                    metronomeMuteButton.setBounds (muteArea.withTrimmedLeft (4));
                 slider->setBounds (row);
             }
 
@@ -5349,25 +5456,33 @@ void SessionScreen::resized()
                 slider.setBounds (row);
             }
 
-            // テンポ: BPM と TAP、タブ譜だけのずらし、拍の位置のずらし
-            auto tempo = contentCard (tempoHeight);
-            offsetHeading.setBounds (tempo.removeFromTop (20));
-            tempo.removeFromTop (4);
-
-            auto bpmRow = tempo.removeFromTop (rowHeight);
-            bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
-            tapButton.setBounds (bpmRow.removeFromRight (48).withTrimmedLeft (DesignTokens::Space::sm));   // 見た目は 32×20 (visualWidth/Height)
-            bpmSlider.setBounds (bpmRow);
-
-            for (auto [label, control] : { std::pair<juce::Label*, OffsetControl*> { &scoreOffsetLabel, &scoreOffsetControl },
-                                           { &offsetLabel, &offsetControl } })
+            // フリー演奏: テンポのカードの代わりにメトロノームのカード (ON・拍子・ドット・入れ替え、BPM と TAP。作者の画像 2026-12-27)
+            if (isFreePlay())
             {
-                tempo.removeFromTop (4);
-                auto row = tempo.removeFromTop (rowHeight);
-                label->setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
-                control->setBounds (row.withSizeKeepingCentre (row.getWidth(), 24));   // 作者の画像: 低めの枠
+                constexpr int freeMetronomeHeight = headingHeight + 56 + 8 + rowHeight;
+                layoutFreeMetronomeCard (contentCard (freeMetronomeHeight), labelWidth, labelIndent, rowHeight);
             }
+            else
+            {
+                // テンポ: BPM と TAP、タブ譜だけのずらし、拍の位置のずらし
+                auto tempo = contentCard (tempoHeight);
+                offsetHeading.setBounds (tempo.removeFromTop (20));
+                tempo.removeFromTop (4);
 
+                auto bpmRow = tempo.removeFromTop (rowHeight);
+                bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
+                tapButton.setBounds (bpmRow.removeFromRight (48).withTrimmedLeft (DesignTokens::Space::sm));   // 見た目は 32×20 (visualWidth/Height)
+                bpmSlider.setBounds (bpmRow);
+
+                for (auto [label, control] : { std::pair<juce::Label*, OffsetControl*> { &scoreOffsetLabel, &scoreOffsetControl },
+                                               { &offsetLabel, &offsetControl } })
+                {
+                    tempo.removeFromTop (4);
+                    auto row = tempo.removeFromTop (rowHeight);
+                    label->setBounds (row.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
+                    control->setBounds (row.withSizeKeepingCentre (row.getWidth(), 24));   // 作者の画像: 低めの枠
+                }
+            }
 
             return column.getY() - 8;   // 最後のカードの下の間は数えない
         };
@@ -5422,70 +5537,87 @@ void SessionScreen::resized()
     }
     else
     {
-        // 左右の余白は上でそろえてある (hiddenPanelMargin)。「<」は右の余白の真ん中
+        // 左右の余白は上でそろえてある (hiddenPanelMargin)。「<」は右の余白の真ん中。
+        // フリー演奏は一覧の中なので、左の大きな枠の右に「◀」の列を取る
         sidePanelButton.setVisible (true);
-        const juce::Rectangle<int> rightMargin (getWidth() - hiddenPanelMargin, area.getY(), hiddenPanelMargin, area.getHeight());
+        const juce::Rectangle<int> rightMargin = isFreePlay() ? area.removeFromRight (32).withTrimmedLeft (8)
+                                                              : juce::Rectangle<int> (getWidth() - hiddenPanelMargin, area.getY(), hiddenPanelMargin, area.getHeight());
         sidePanelButton.setBounds (rightMargin.withSizeKeepingCentre (24, 64));
         sidePanelButton.getProperties().remove ("visualWidth");   // 右の余白では見た目も 24 のまま
         sidePanelButton.getProperties().remove ("fontHeight");
     }
 
-    //==== 左: タブ譜のタブ、タブ譜、再生位置バー ====
-    // 作者の画像 (2026-12-25): 左にタブ譜のタブ (ブラウザのタブのように、下のタブ譜の枠につなげる)。
-    // 右寄せで「ここから流す」(ピン)・「小節を同じ幅に」(|↔|) のアイコン。PDF のときは、タブの右に「流れる速さ」。
-    // 動画を左の大きな枠に出していて、どのタブにもタブ譜が無いときは、タブの行を取らず、左の大きな枠の上端を
-    // 右のパネルの上端にそろえる (作者の指示 2026-12-16)
-    const bool showTabRow = ! isSwapped() || session.hasAnyScore();
-    trackTabs.setVisible (showTabRow);
-    auto scoreHeader = area.removeFromTop (showTabRow ? 32 : 0);
-    if (showTabRow)
+    if (isFreePlay())
     {
-        const bool pdf = session.isPdfScore();
-
-        // 右から並べる。隠しているボタンは詰める
-        const auto placeRight = [&scoreHeader] (juce::Component& c, int width)
+        // フリー演奏: 左の大きな枠には、VST の画面か大きなメトロノーム。どちらも無ければ音色の名前と案内 (paintFreeMain)
+        freeMainArea = area;
         {
-            if (! c.isVisible())
-                return;
-            c.setBounds (scoreHeader.removeFromRight (width).withSizeKeepingCentre (width, DesignTokens::Size::controlMedium));
-            scoreHeader.removeFromRight (DesignTokens::Space::xs);
-        };
-        // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
-        placeRight (equalBarsButton, 34);
-        placeRight (scoreStartButton, 34);   // 「ここから流す」(PDF は「スクロール開始位置」)
-        scoreHeader.removeFromRight (8);
-
-        // タブ: 欲しい幅 (タブの文字の幅) まで。PDF の「流れる速さ」の分は残す
-        const auto pdfWidth = pdf ? 300 : 0;
-        const auto tabsWidth = juce::jmin (trackTabs.getPreferredWidth(), juce::jmax (120, scoreHeader.getWidth() - pdfWidth));
-        trackTabs.setBounds (scoreHeader.removeFromLeft (tabsWidth));
-
-        // PDF のときは、タブの右に「タブ譜が流れる速度」とスライダー (ミキサーと同じ形)。
-        // 名前は文字の幅、スライダーは残りの幅 (広いときは 220 まで)
-        if (pdf)
-        {
-            scoreHeader.removeFromLeft (12);
-            const auto labelWidth = juce::GlyphArrangement::getStringWidthInt (pdfSpeedLabel.getFont(), pdfSpeedLabel.getText()) + 10;
-            pdfSpeedLabel.setBounds (scoreHeader.removeFromLeft (juce::jmin (labelWidth, scoreHeader.getWidth())));
-            pdfSpeedSlider.setBounds (scoreHeader.removeFromLeft (juce::jmin (220, scoreHeader.getWidth())).reduced (0, 4));
+            // 横長の帯にする (拍子とドットを 1 列に。縦に長いと、ドットが縦に並んでしまう)
+            const auto inner = area.reduced (DesignTokens::Space::xxl);
+            freeBigDots.setBounds (inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (inner.getHeight(), inner.getWidth() / 5)));
         }
+        freeBigDots.setVisible (freeBigMetronome);
+        hidePracticeOnlyComponents();
     }
-    positionLabel.setVisible (false);   // 「小節 ○ 拍 ○」は、作者のレイアウトに無いので出さない (タブ譜のカーソルと再生バーで分かる)
-    // タブ譜のファイル名は出さない (作者の指示)。タブは下の枠に、すきまなくつなげる
-
-    // セットリスト用メニュー (Setlist で開いたときだけ)。右のパネルの高さを減らさないよう、左の列の下に置く
-    if (openContext.isSetlist())
+    else
     {
-        setlistBar.setBounds (area.removeFromBottom (SetlistBar::preferredHeight));
-        area.removeFromBottom (8);
-    }
+        //==== 左: タブ譜のタブ、タブ譜、再生位置バー ====
+        // 作者の画像 (2026-12-25): 左にタブ譜のタブ (ブラウザのタブのように、下のタブ譜の枠につなげる)。
+        // 右寄せで「ここから流す」(ピン)・「小節を同じ幅に」(|↔|) のアイコン。PDF のときは、タブの右に「流れる速さ」。
+        // 動画を左の大きな枠に出していて、どのタブにもタブ譜が無いときは、タブの行を取らず、左の大きな枠の上端を
+        // 右のパネルの上端にそろえる (作者の指示 2026-12-16)
+        const bool showTabRow = ! isSwapped() || session.hasAnyScore();
+        trackTabs.setVisible (showTabRow);
+        auto scoreHeader = area.removeFromTop (showTabRow ? 32 : 0);
+        if (showTabRow)
+        {
+            const bool pdf = session.isPdfScore();
 
-    // 再生バーは面 (帯) の中に置く
-    timelinePanel = area.removeFromBottom (56);
-    timeline.setBounds (timelinePanel.reduced (DesignTokens::Space::md, DesignTokens::Space::xs));
-    area.removeFromBottom (8);
-    scoreView.setBounds (area);
-    updateEmptyPrompt();
+            // 右から並べる。隠しているボタンは詰める
+            const auto placeRight = [&scoreHeader] (juce::Component& c, int width)
+            {
+                if (! c.isVisible())
+                    return;
+                c.setBounds (scoreHeader.removeFromRight (width).withSizeKeepingCentre (width, DesignTokens::Size::controlMedium));
+                scoreHeader.removeFromRight (DesignTokens::Space::xs);
+            };
+            // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
+            placeRight (equalBarsButton, 34);
+            placeRight (scoreStartButton, 34);   // 「ここから流す」(PDF は「スクロール開始位置」)
+            scoreHeader.removeFromRight (8);
+
+            // タブ: 欲しい幅 (タブの文字の幅) まで。PDF の「流れる速さ」の分は残す
+            const auto pdfWidth = pdf ? 300 : 0;
+            const auto tabsWidth = juce::jmin (trackTabs.getPreferredWidth(), juce::jmax (120, scoreHeader.getWidth() - pdfWidth));
+            trackTabs.setBounds (scoreHeader.removeFromLeft (tabsWidth));
+
+            // PDF のときは、タブの右に「タブ譜が流れる速度」とスライダー (ミキサーと同じ形)。
+            // 名前は文字の幅、スライダーは残りの幅 (広いときは 220 まで)
+            if (pdf)
+            {
+                scoreHeader.removeFromLeft (12);
+                const auto labelWidth = juce::GlyphArrangement::getStringWidthInt (pdfSpeedLabel.getFont(), pdfSpeedLabel.getText()) + 10;
+                pdfSpeedLabel.setBounds (scoreHeader.removeFromLeft (juce::jmin (labelWidth, scoreHeader.getWidth())));
+                pdfSpeedSlider.setBounds (scoreHeader.removeFromLeft (juce::jmin (220, scoreHeader.getWidth())).reduced (0, 4));
+            }
+        }
+        positionLabel.setVisible (false);   // 「小節 ○ 拍 ○」は、作者のレイアウトに無いので出さない (タブ譜のカーソルと再生バーで分かる)
+        // タブ譜のファイル名は出さない (作者の指示)。タブは下の枠に、すきまなくつなげる
+
+        // セットリスト用メニュー (Setlist で開いたときだけ)。右のパネルの高さを減らさないよう、左の列の下に置く
+        if (openContext.isSetlist())
+        {
+            setlistBar.setBounds (area.removeFromBottom (SetlistBar::preferredHeight));
+            area.removeFromBottom (8);
+        }
+
+        // 再生バーは面 (帯) の中に置く
+        timelinePanel = area.removeFromBottom (56);
+        timeline.setBounds (timelinePanel.reduced (DesignTokens::Space::md, DesignTokens::Space::xs));
+        area.removeFromBottom (8);
+        scoreView.setBounds (area);
+        updateEmptyPrompt();
+    }
 
     // プラグインの画面 (左の大きな枠に出しているとき) は、タブ譜の枠と同じ場所に重ねる
     {
@@ -5504,4 +5636,151 @@ void SessionScreen::resized()
 
     placeWebViews();
     repaint();
+}
+
+//==============================================================================
+// フリー演奏 (一覧の「フリー演奏」のタブ。作者の指示 2026-12-27)
+//   音源・タブ譜は無く、ギターの音とメトロノームだけ。左の大きな枠に VST の画面 (無ければ音色の名前) か大きなメトロノーム、
+//   右のパネルに音色・ミキサー (ギターとメトロノーム)・メトロノーム (ON・拍子・ドット・BPM と TAP)。
+//   設定は変えたらすぐ free-play.json に保存する (FreePlayStore)
+void SessionScreen::setUpFreePlay()
+{
+    // メトロノームの「単体」ボタンとドットは、下の帯ではなく右のパネルのメトロノームのカードに置く
+    for (auto* c : std::initializer_list<juce::Component*> { &metronomeSoloButton, &metronomeDots, &freeMetronomeHeading, &freeMetronomeSwapButton })
+    {
+        c->setMouseClickGrabsKeyboardFocus (false);
+        c->setWantsKeyboardFocus (false);
+        sideContent.addAndMakeVisible (c);
+    }
+    metronomeSoloButton.setButtonText ("ON");
+    metronomeSoloButton.setTooltip ("メトロノームを鳴らす・止める"_jp);
+
+    // 入れ替え: 大きなメトロノームを左の大きな枠に出す (作者の指示 2026-12-27)
+    freeBigMetronome = settings.getFreePlayBigMetronome();
+    freeMetronomeSwapButton.setTooltip ("大きなメトロノームを左の大きな枠に出す・戻す"_jp);
+    freeMetronomeSwapButton.setToggleState (freeBigMetronome, juce::dontSendNotification);
+    freeMetronomeSwapButton.onClick = [this] { toggleFreeBigMetronome(); };
+
+    freeBigDots.setLarge (true);
+    freeBigDots.setInterceptsMouseClicks (false, false);
+    addChildComponent (freeBigDots);
+
+    // VST の画面は開かずに始める (作者の指示 2026-12-27: 開くとタブを切り替えたときに画面が一瞬止まる)。
+    // 開くのは、音色のカードの「プラグインを開く」か、VST を選び直したとき
+    resized();
+}
+
+// メトロノームのカード: 見出し (右に入れ替え)、ON・拍子とドット、BPM と TAP
+void SessionScreen::layoutFreeMetronomeCard (juce::Rectangle<int> card, int labelWidth, int labelIndent, int rowHeight)
+{
+    auto headingRow = card.removeFromTop (20);
+    freeMetronomeSwapButton.setBounds (headingRow.removeFromRight (28).withSizeKeepingCentre (28, 28));
+    freeMetronomeHeading.setBounds (headingRow);
+    card.removeFromTop (DesignTokens::Space::sm);
+
+    auto row = card.removeFromTop (48).withTrimmedLeft (labelIndent);
+    metronomeSoloButton.setBounds (row.removeFromLeft (64).withSizeKeepingCentre (64, 40));
+    row.removeFromLeft (DesignTokens::Space::lg);
+    metronomeDots.setBounds (row.removeFromLeft (juce::jmin (row.getWidth(), 200)));
+
+    card.removeFromTop (DesignTokens::Space::sm);
+    auto bpmRow = card.removeFromTop (rowHeight);
+    bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
+    tapButton.setBounds (bpmRow.removeFromRight (48).withTrimmedLeft (DesignTokens::Space::sm));
+    bpmSlider.setBounds (bpmRow);
+}
+
+// フリー演奏で使わない部品 (上の帯・音源・タブ譜・再生バー・下の帯・テンポのずらしなど) を隠す。
+// 使う部品の一覧に無いものを隠す (重ねるパネル・幕・読み込み中は、ここでは触らない)
+void SessionScreen::hidePracticeOnlyComponents()
+{
+    const std::initializer_list<const juce::Component*> keep {
+        &sideScroll, &sidePanelButton, &splitter, &pluginCard.getMainView(), &freeBigDots,
+        &loadingOverlay, &dimOverlay, tunerPanel.get(), tonePanel.get() };
+    for (auto* child : getChildren())
+        if (child->isVisible() && std::find (keep.begin(), keep.end(), child) == keep.end())
+            child->setVisible (false);
+
+    const std::initializer_list<const juce::Component*> keepInPanel {
+        &toneHeading, &toneButtons[0], &toneButtons[1], &toneButtons[2], &toneButtons[3], &toneSummaryLabel, &toneDetailButton,
+        &presetButtons[0], &presetButtons[1], &presetButtons[2], &pluginCard,
+        &mixerHeading, &guitarGainLabel, &guitarGainSlider, &guitarMuteButton,
+        &metronomeGainLabel, &metronomeGainSlider, &metronomeMuteButton,
+        &freeMetronomeHeading, &freeMetronomeSwapButton, &metronomeSoloButton, &metronomeDots,
+        &bpmLabel, &bpmSlider, &tapButton };
+    for (auto* child : sideContent.getChildren())
+        if (child->isVisible() && std::find (keepInPanel.begin(), keepInPanel.end(), child) == keepInPanel.end())
+            child->setVisible (false);
+}
+
+void SessionScreen::toggleFreeBigMetronome()
+{
+    freeBigMetronome = ! freeBigMetronome;
+    settings.setFreePlayBigMetronome (freeBigMetronome);
+    freeMetronomeSwapButton.setToggleState (freeBigMetronome, juce::dontSendNotification);
+
+    // VST の画面は Windows の別の窓で、ほかの部品の上に出るので、大きなメトロノームを出す間は閉じる
+    // (戻したときは開き直さない。開くのは「プラグインを開く」で)
+    if (freeBigMetronome && pluginCard.isMainOpen())
+        pluginCard.closeEditor();
+
+    resized();
+    repaint();
+}
+
+void SessionScreen::openFreePluginView()
+{
+    if (isFreePlay() && isPluginToneSelected() && ! freeBigMetronome && pluginCard.getPlace() == PluginToneCard::Place::none)
+        pluginCard.requestOpen (PluginToneCard::Place::main);   // まだ読み込み中なら、できたときに開く
+}
+
+void SessionScreen::saveFreePlayIfChanged()
+{
+    if (! isFreePlay() || ! isDirty())
+        return;
+
+    capturePluginState();   // VST の音色・つまみも残す
+    if (writeToDisk())
+        markSaved();
+}
+
+// 左の大きな枠: VST の画面も大きなメトロノームも出していないときは、今の音色の名前と案内
+void SessionScreen::paintFreeMain (juce::Graphics& g)
+{
+    if (freeMainArea.isEmpty())
+        return;
+
+    const auto box = freeMainArea.toFloat().reduced (0.5f);
+    g.setColour (findColour (ThemeColourIds::panel));
+    g.fillRoundedRectangle (box, (float) DesignTokens::Radius::md);
+    g.setColour (findColour (ThemeColourIds::border));
+    g.drawRoundedRectangle (box, (float) DesignTokens::Radius::md, 1.0f);
+
+    if (freeBigMetronome || pluginCard.isMainOpen())
+        return;
+
+    juce::String name, hint;
+    if (session.tonePresetId == pluginTonePresetId)
+    {
+        name = "VST";
+        hint = "音色のカードの「プラグインを開く」で、ここにプラグインの画面が出ます"_jp;
+    }
+    else if (session.tonePresetId == namTonePresetId)
+    {
+        name = session.namModelPath.isEmpty() ? juce::String ("NAM") : juce::File (session.namModelPath).getFileNameWithoutExtension();
+        hint = "VST を選ぶと、ここにプラグインの画面が出ます"_jp;
+    }
+    else
+    {
+        name = toneButtons[(size_t) juce::jlimit (0, 1, findTonePresetIndex (session.tonePresetId))].getButtonText();
+        hint = "VST を選ぶと、ここにプラグインの画面が出ます"_jp;
+    }
+
+    auto text = freeMainArea.reduced (DesignTokens::Space::xl).withSizeKeepingCentre (freeMainArea.getWidth() - 48, 80);
+    g.setColour (findColour (juce::Label::textColourId));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::heading, juce::Font::bold)));
+    g.drawFittedText (name, text.removeFromTop (44), juce::Justification::centred, 1);
+    g.setColour (findColour (ThemeColourIds::textMuted));
+    g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
+    g.drawFittedText (hint, text, juce::Justification::centred, 2);
 }

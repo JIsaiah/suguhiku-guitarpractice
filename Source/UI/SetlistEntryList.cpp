@@ -80,7 +80,7 @@ void SetlistEntryList::paint (juce::Graphics& g)
         const auto found = library.contains (entry.sessionId);
 
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::Font::numeric, DesignTokens::FontSize::body, juce::Font::bold)));
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::body, juce::Font::bold)));
         g.drawText (juce::String (i + 1), row.removeFromLeft (numberWidth), juce::Justification::centredLeft);
 
         // 右の「▶ ここから再生」(作者のレイアウト。見つからない曲には出さない)
@@ -108,7 +108,7 @@ void SetlistEntryList::paint (juce::Graphics& g)
 
         const auto length = library.getLengthSeconds (entry.sessionId);
         g.setColour (muted);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::Font::numeric, DesignTokens::FontSize::label, juce::Font::plain)));
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::label)));
         g.drawText (length > 0.0 ? formatDuration (length) : juce::String ("--:--"),
                     row.removeFromRight (64), juce::Justification::centredRight);
 
@@ -122,7 +122,8 @@ void SetlistEntryList::paint (juce::Graphics& g)
 
         const auto title = library.getTitle (entry.sessionId);
         g.setColour (text);
-        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body, juce::Font::bold)));
+        // 太字にしない。字は body の 1.3 倍 (作者の指示 2026-12-27: 字を 2 割小さくしたら、曲名が小さすぎた)
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body * titleScale)));
         g.drawText (title.isEmpty() ? "(無題)"_jp : title, row.withTrimmedRight (8), juce::Justification::centredLeft, true);
     }
 

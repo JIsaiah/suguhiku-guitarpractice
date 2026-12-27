@@ -174,6 +174,7 @@ struct Session
     // ミュート (作者の指示で、開き直しても残るように保存する)。ミュートしても音量の値は変えない。
     // タブ譜の音 (MIDI) の音量・ミュートは、タブごと (ScoreTab)
     bool muteSource = false, muteGuitar = false;
+    bool muteMetronome = false;   // メトロノームのミュート (作者の画像 2026-12-27。スライダーの値は変えない)
 
     juce::String tonePresetId = "clean-01";   // 簡易な音色の ID か、"nam"、"tone3000"
     juce::String pluginPath;                   // VST3 プラグイン (TONE3000) の .vst3

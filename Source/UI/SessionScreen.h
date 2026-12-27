@@ -35,6 +35,14 @@ class SessionScreen final : public juce::Component,
 public:
     // アプリの中に重ねた画面 (AppOverlay) を開いた・閉じたとき: タブ譜・動画・プラグインの画面 (別の窓) を隠す・出す
     void refreshNativeViews() { placeWebViews(); }
+
+    // フリー演奏 (一覧の「フリー演奏」のタブの中に置く形。作者の指示 2026-12-27)。
+    // 上の帯 (曲名・保存など)・音源・タブ譜・再生バー・下の帯は出さず、左の大きな枠 (プラグインの画面・大きなメトロノーム) と
+    // 右のパネル (音色・ミキサー (ギターとメトロノーム)・メトロノーム) だけ。設定は変えたらすぐ保存する (FreePlayStore)
+    bool isFreePlay() const noexcept { return openContext.isFreePlay(); }
+    void toggleTunerPanel() { toggleTuner(); }   // 一覧の音叉のボタンから (フリー演奏のタブのとき)
+    bool isTunerOpen() const noexcept { return tunerPanel != nullptr; }
+    std::function<void (bool open)> onTunerOpenChanged;   // チューナーを開いた・閉じた (一覧の音叉のボタンの見た目)
     // 準備ができるまでの「読み込み中…」の後ろに、この画像 (一覧の写し) を出す。練習画面は準備ができてから見える
     void setLoadingBackground (const juce::Image& image) { loadingOverlay.background = image; loadingOverlay.repaint(); }
     // session: 画面で使う値 (Setlist で開くときは、resolver.makeWorkingCopy() で速度・ループを専用設定にしたもの)
@@ -462,7 +470,27 @@ private:
     FixedTextButton metronomeButton;
     juce::TextButton metronomeSoloButton;
     MetronomeDots metronomeDots;   // 拍子の数だけのドットで、今の拍を見せる
-    std::unique_ptr<MetronomeBigWindow> bigMetronome;   // ドットをクリックすると、画面の真ん中に大きく出す
+    std::unique_ptr<MetronomeBigWindow> bigMetronome;
+
+    // メトロノームのミュート (ミキサーの行の右。作者の画像 2026-12-27)
+    MuteIconButton metronomeMuteButton;
+    void toggleMetronomeMute();
+    void applyMetronomeGain();
+
+    //==== フリー演奏 (isFreePlay) ====
+    SectionHeading freeMetronomeHeading { "メトロノーム"_jp };
+    IconButton freeMetronomeSwapButton { Icons::switchArrows };   // 大きなメトロノームを左の大きな枠に出す・戻す
+    MetronomeDots freeBigDots;                                    // 左の大きな枠の大きなメトロノーム
+    juce::Rectangle<int> freeMainArea;                            // 左の大きな枠
+    bool freeBigMetronome = false;
+    double freeSaveCheckedAtMs = 0.0;
+    void setUpFreePlay();
+    void layoutFreeMetronomeCard (juce::Rectangle<int> card, int labelWidth, int labelIndent, int rowHeight);
+    void hidePracticeOnlyComponents();                            // フリー演奏で使わない部品を隠す
+    void toggleFreeBigMetronome();
+    void openFreePluginView();                                    // VST の画面を左の大きな枠に出す
+    void saveFreePlayIfChanged();                                 // 変わっていれば free-play.json に保存する
+    void paintFreeMain (juce::Graphics& g);                       // 左の大きな枠 (プラグインの画面・大きなメトロノームが無いとき)   // ドットをクリックすると、画面の真ん中に大きく出す
 
     // メトロノームの開始位置 (動画モード)。「ここから開始」で今の位置にする。右クリックで解除
     RightClickableButton metronomeStartButton;

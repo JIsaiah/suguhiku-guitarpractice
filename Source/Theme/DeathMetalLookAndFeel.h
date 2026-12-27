@@ -42,9 +42,11 @@ public:
 
     // 数字だけの表示 (再生時間・ms・セント) の文字。Segoe UI は数字の幅がそろっているので、値が変わっても横に揺れない。
     // 倍率は掛けない (自分で描くときは scaled() で包む。ラベルは getLabelFont が掛ける)
+    // 通常モードでは、ふつうの文字と一緒に 2 割小さくする (作者の指示 2026-12-27。デスメタルモードはそのまま)
+    static constexpr float numericScale = 0.8f;
     static juce::FontOptions numericFont (float size, int style = juce::Font::plain)
     {
-        return juce::FontOptions (DesignTokens::Font::numeric, size, style);
+        return juce::FontOptions (DesignTokens::Font::numeric, uiFontMetrics.has_value() ? size * numericScale : size, style);
     }
 
     // 後ろの画面を暗くする幕 (ダイアログ・ポップアップ・丸いメニュー・チューナーの後ろ)。濃さはアプリ中でそろえる。
@@ -115,11 +117,12 @@ class NormalLookAndFeel final : public AppLookAndFeel
 public:
     NormalLookAndFeel();
 
-    // 高さ = em の何倍か。1.38 倍 (さわらびゴシックのまま) は小さすぎ、1.0 倍 (CSS と同じ) は大きすぎた (作者の指示 2026-12-27)
-    static constexpr float uiHeightPerEm = 1.2f;
+    // 高さ = em の何倍か。1.0 倍 (CSS と同じ) は大きすぎ、1.2 倍もまだ大きかったので、そこから字を 2 割小さくした
+    // (1.2 / 0.8 = 1.5。作者の指示 2026-12-27)
+    static constexpr float uiHeightPerEm = 1.5f;
     // 上・下の伸び (em の割合)。書体の値 (hhea 1060 / 440) は下が深すぎて、真ん中に置いた字が上に寄る。
     // 漢字・かなの箱 (ベースラインの 0.12 下 〜 0.88 上) の真ん中が、高さの真ん中に来るように分ける:
-    // 上 - 下 = 0.76、上 + 下 = 1.2
+    // 上 - 下 = 0.76、上 + 下 = uiHeightPerEm
     static constexpr AppLookAndFeel::UiFontMetrics uiMetrics { (uiHeightPerEm + 0.76f) * 0.5f,
                                                                (uiHeightPerEm - 0.76f) * 0.5f };
 

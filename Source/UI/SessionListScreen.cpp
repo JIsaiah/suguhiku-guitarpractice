@@ -2,6 +2,9 @@
 #include "AppDialog.h"
 #include "../Text.h"
 #include "../TimingLog.h"
+#include "SessionScreen.h"
+#include "TunerPanel.h"
+#include "PracticeViews.h"
 
 namespace
 {
@@ -11,7 +14,7 @@ namespace
 
 SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, ThemeManager& t, AppSettings& a)
     : library (l), store (l.getStore()), setlistStore (sl), theme (t), settings (a),
-      sessionsTab (t), setlistsTab (t),
+      sessionsTab (t), setlistsTab (t), freeTab (t),
       setlistPanel (l, sl, t, a)
 {
     // キーボード操作 (矢印・Enter) をこの画面で受け取る。マウスを押したら枠を消す (SessionListNavigation.cpp)
@@ -22,7 +25,8 @@ SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, Theme
     // タブ (setlist-mode.md 4.1)。最後に開いていたタブを覚えておく
     sessionsTab.setFixedText (FixedTextId::Sessions, "セッション"_jp);
     setlistsTab.setFixedText (FixedTextId::Setlists, "セットリスト"_jp);
-    for (auto* tab : { &sessionsTab, &setlistsTab })
+    freeTab.setFixedText (FixedTextId::FreePlay, "フリー演奏"_jp);
+    for (auto* tab : { &sessionsTab, &setlistsTab, &freeTab })
     {
         tab->setClickingTogglesState (true);
         tab->setRadioGroupId (tabRadioGroup);
@@ -31,6 +35,7 @@ SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, Theme
     }
     sessionsTab.onClick = [this] { if (sessionsTab.getToggleState()) showTab (Tab::sessions); };
     setlistsTab.onClick = [this] { if (setlistsTab.getToggleState()) showTab (Tab::setlists); };
+    freeTab.onClick = [this] { if (freeTab.getToggleState()) showTab (Tab::free); };
 
     // 並び替え (最後に選んだものを覚えておく)
     sortKey = SessionSort::fromString (settings.getSessionSortKey());
@@ -79,7 +84,13 @@ SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, Theme
     newButton.onStateChange = [this] { newButton.setAlpha (newButton.isOver() || newButton.isDown() ? 1.0f : 0.6f); };
     settingsButton.onClick = [this] { if (onOpenSettings != nullptr) onOpenSettings(); };
 
-    for (auto* button : std::initializer_list<juce::Button*> { &newButton, &settingsButton })
+    // チューナー (作者の画像 2026-12-27: 帯の右、歯車の左に音叉)
+    tunerButton.setTooltip ("チューナー"_jp);
+    tunerButton.setIconScale (0.5f);
+    tunerButton.setFrameless (true);
+    tunerButton.onClick = [this] { toggleTuner(); };
+
+    for (auto* button : std::initializer_list<juce::Button*> { &newButton, &settingsButton, &tunerButton })
         addAndMakeVisible (button);
 
     theme.addChangeListener (this);
@@ -107,11 +118,14 @@ SessionListScreen::SessionListScreen (SessionLibrary& l, SetlistStore& sl, Theme
     addChildComponent (picker);
 
     refresh();
-    showTab (settings.getLibraryTab() == (int) Tab::setlists ? Tab::setlists : Tab::sessions);
+    const auto savedTab = settings.getLibraryTab();
+    showTab (savedTab == (int) Tab::setlists ? Tab::setlists : savedTab == (int) Tab::free ? Tab::free : Tab::sessions);
 }
 
 SessionListScreen::~SessionListScreen()
 {
+    tunerPanel = nullptr;   // チューナーは入力を読むのをやめる
+    freePlay = nullptr;     // フリー演奏の設定は、消すときに保存される
     removeMouseListener (&navMouseWatcher);
     theme.removeChangeListener (this);
 }
@@ -129,12 +143,14 @@ void SessionListScreen::showTab (Tab tab)
     settings.setLibraryTab ((int) tab);
 
     const auto sessions = tab == Tab::sessions;
+    const auto free = tab == Tab::free;
     sessionsTab.setToggleState (sessions, juce::dontSendNotification);
-    setlistsTab.setToggleState (! sessions, juce::dontSendNotification);
+    setlistsTab.setToggleState (tab == Tab::setlists, juce::dontSendNotification);
+    freeTab.setToggleState (free, juce::dontSendNotification);
 
     // 選んだほうの塗りを、なめらかにフェードインする (画面が出ていないとき (起動時など) は、すぐにその状態へ)。
     // 動いている途中で押し直したら、今の値から新しい目標へ向かう
-    tabHighlightTarget = sessions ? 0.0f : 1.0f;
+    tabHighlightTarget = (float) tabPosition (tab);
     if (isShowing())
     {
         tabHighlightFrom = tabHighlight;
@@ -150,9 +166,33 @@ void SessionListScreen::showTab (Tab tab)
     for (auto* c : std::initializer_list<juce::Component*> { &listBox, &folderList, &newButton, &folderResizer })
         c->setVisible (sessions);
 
-    setlistPanel.setVisible (! sessions);
-    if (sessions)
+    setlistPanel.setVisible (tab == Tab::setlists);
+    if (tab != Tab::setlists)
         showPicker (nullptr);
+
+    // フリー演奏: タブを開いたときに作り、離れたら消す (ギターの音もこのタブの間だけ出す)。
+    // 一覧で開いていたチューナーは閉じる (フリー演奏のタブでは、フリー演奏の画面がチューナーを開く)
+    if (tunerPanel != nullptr)
+    {
+        tunerPanel = nullptr;
+        tunerDim = nullptr;
+    }
+    if (free && freePlay == nullptr && createFreePlay != nullptr)
+    {
+        freePlay = createFreePlay();
+        if (freePlay != nullptr)
+        {
+            freePlay->onTunerOpenChanged = [this] (bool) { updateTunerButton(); };
+            addAndMakeVisible (*freePlay);
+        }
+    }
+    else if (! free && freePlay != nullptr)
+    {
+        freePlay = nullptr;
+    }
+    if (onFreePlayShown != nullptr)
+        onFreePlayShown (free && freePlay != nullptr);
+    updateTunerButton();
 
     resized();
     repaint();
@@ -262,8 +302,11 @@ void SessionListScreen::updateTabTextColours()
         tab.setColour (juce::TextButton::textColourOffId, colour);
         tab.setColour (juce::TextButton::textColourOnId, colour);
     };
-    apply (sessionsTab, 1.0f - tabHighlight);
-    apply (setlistsTab, tabHighlight);
+    // 帯の左から何番目か (tabPosition) と塗りの位置の近さ: 重なっているほど塗りの上の文字の色
+    const auto coverage = [this] (Tab tab) { return 1.0f - std::abs (tabHighlight - (float) tabPosition (tab)); };
+    apply (setlistsTab, coverage (Tab::setlists));
+    apply (sessionsTab, coverage (Tab::sessions));
+    apply (freeTab, coverage (Tab::free));
 }
 
 void SessionListScreen::openFirstSetlistForSnapshot()
@@ -847,58 +890,36 @@ void SessionListScreen::paint (juce::Graphics& g)
 
     g.fillAll (getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId));
 
-    // タブの帯: 「セッション｜セットリスト」を1本の帯にし、真ん中に区切りの線 (作者のレイアウト)。
-    // 選んでいるほうは、帯の半分をすき間なく塗る (帯と同じ角の丸み)。
-    // 押すと、選んだほうの塗りが後ろからぼかしで広がるように現れ、前のほうは同じように消える (作者の指示)
+    // タブの帯: 「セットリスト｜セッション｜フリー演奏」を 1 本の角の丸い帯にする。
+    // 選んでいるタブは、そのタブの場所をすき間なく塗り (帯と同じ角の丸み)、押すとその塗りが左右にスライドして移る
+    // (作者の指示 2026-12-27。ピル形にしたが、形は元に戻し、動きだけ残した)。動きは tabHighlight (0〜2。stepTabHighlight でイーズアウト)
     {
         const auto bar = tabBar.toFloat();
+        const auto barRadius = (float) DesignTokens::Radius::md;
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (bar, (float) DesignTokens::Radius::md);
-        g.setColour (findColour (ThemeColourIds::border));
-        g.fillRect (juce::Rectangle<float> (bar.getCentreX() - 0.5f, bar.getY() + 12.0f, 1.0f, bar.getHeight() - 24.0f));
+        g.fillRoundedRectangle (bar, barRadius);
 
-        const auto half = bar.getWidth() / 2.0f;
-        const auto fill = sessionsTab.findColour (juce::TextButton::buttonOnColourId);
+        const auto third = bar.getWidth() / 3.0f;
+        const auto pill = juce::Rectangle<float> (bar.getX() + third * tabHighlight, bar.getY(), third, bar.getHeight());
 
-        // amount: 0 = 塗らない、1 = すき間なく塗る。途中は、真ん中の塗り (小さめ) の周りに、薄い輪を何枚も重ねてぼかす。
-        // 輪を重ねるほど濃くなるので、1枚の濃さは「重ねると amount になる」値にする (外側ほど重なりが少なく、薄い)
-        const auto paintFill = [&] (juce::Rectangle<float> area, float amount)
+        // 区切りの線 2 本。ピルが重なる・近づくと消す (ピルの端から 1/4 タブ分で、ふつうの濃さに戻る)
+        const auto border = findColour (ThemeColourIds::border);
+        for (int i = 1; i < 3; ++i)
         {
-            if (amount <= 0.002f)
-                return;
+            const auto inside = tabHighlight < (float) i && (float) i < tabHighlight + 1.0f;
+            const auto distance = juce::jmin (std::abs ((float) i - tabHighlight), std::abs ((float) i - tabHighlight - 1.0f));
+            const auto alpha = inside ? 0.0f : juce::jlimit (0.0f, 1.0f, distance * 4.0f);
+            if (alpha <= 0.0f)
+                continue;
+            g.setColour (border.withMultipliedAlpha (alpha));
+            g.fillRect (juce::Rectangle<float> (bar.getX() + third * (float) i - 0.5f, bar.getY() + 12.0f, 1.0f, bar.getHeight() - 24.0f));
+        }
 
-            if (amount >= 0.998f)
-            {
-                g.setColour (fill);
-                g.fillRoundedRectangle (area, (float) DesignTokens::Radius::md);
-                return;
-            }
+        g.setColour (sessionsTab.findColour (juce::TextButton::buttonOnColourId));
+        g.fillRoundedRectangle (pill, barRadius);
 
-            juce::Graphics::ScopedSaveState state (g);
-            juce::Path clip;
-            clip.addRoundedRectangle (area, (float) DesignTokens::Radius::md);
-            g.reduceClipRegion (clip);   // ぼかしが帯の半分の外に出ないように
-
-            const auto eased = 1.0f - (1.0f - amount) * (1.0f - amount);
-            const auto spread = 0.4f + 0.6f * eased;   // 真ん中の塗りの大きさ (半分の 4 割 → いっぱい)
-            const auto core = area.withSizeKeepingCentre (area.getWidth() * spread, area.getHeight() * spread);
-            const auto feather = (1.0f - eased) * area.getHeight();   // ぼかしの幅 (広がりきると 0)
-
-            constexpr int layers = 10;
-            const auto layerAlpha = 1.0f - std::pow (1.0f - amount, 1.0f / (float) layers);
-            g.setColour (fill.withMultipliedAlpha (layerAlpha));
-            for (int i = layers; i >= 1; --i)
-            {
-                const auto grow = feather * (float) i / (float) layers;
-                g.fillRoundedRectangle (core.expanded (grow), (float) DesignTokens::Radius::md + grow);
-            }
-        };
-
-        paintFill (bar.withWidth (half), 1.0f - tabHighlight);
-        paintFill (bar.withWidth (half).withX (bar.getX() + half), tabHighlight);
-
-        g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (bar.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
+        g.setColour (border);
+        g.drawRoundedRectangle (bar.reduced (0.5f), barRadius, 1.0f);
     }
 
     if (currentTab != Tab::sessions)
@@ -1038,13 +1059,27 @@ void SessionListScreen::resized()
 
     auto tabs = area.removeFromTop (56);
     settingsButton.setBounds (tabs.removeFromRight (56));   // 正方形 (タブと同じ高さ)
+    tunerButton.setBounds (tabs.removeFromRight (56));      // 歯車の左に音叉 (作者の画像 2026-12-27)
     tabs.removeFromRight (12);
-    tabBar = tabs;   // 1本の帯。左半分が「セッション」、右半分が「セットリスト」
-    const auto tabWidth = tabs.getWidth() / 2;
+    tabBar = tabs;   // 1本の帯を 3 つに分ける。左から「セットリスト」「セッション」「フリー演奏」(作者の画像 2026-12-27)
+    const auto tabWidth = tabs.getWidth() / 3;
+    setlistsTab.setBounds (tabs.removeFromLeft (tabWidth));
     sessionsTab.setBounds (tabs.removeFromLeft (tabWidth));
-    setlistsTab.setBounds (tabs);
+    freeTab.setBounds (tabs);
 
     area.removeFromTop (12);
+
+    if (tunerDim != nullptr)
+        tunerDim->setBounds (getLocalBounds());
+    if (tunerPanel != nullptr)
+        tunerPanel->setBounds (getLocalBounds().withSizeKeepingCentre (TunerPanel::preferredWidth, TunerPanel::preferredHeight));
+
+    if (currentTab == Tab::free)
+    {
+        if (freePlay != nullptr)
+            freePlay->setBounds (area);
+        return;
+    }
 
     if (currentTab == Tab::setlists)
     {
@@ -1073,4 +1108,60 @@ void SessionListScreen::resized()
                                                                           : getLookAndFeel().getDefaultScrollbarWidth();
     newButton.setBounds (juce::Rectangle<int> (44, 44).withPosition (inner.getRight() - scrollbar - 8 - 44, inner.getBottom() - 8 - 44));
     newButton.toFront (false);
+}
+
+// チューナー (帯の右の音叉)。フリー演奏のタブでは、フリー演奏の画面のチューナーを開く (チューナーの間はクリーンの音にするため)。
+// ほかのタブでは、一覧の上に重ねて出す (ギターの音は出していないので、音色は変えない)
+void SessionListScreen::toggleTuner()
+{
+    if (currentTab == Tab::free && freePlay != nullptr)
+    {
+        freePlay->toggleTunerPanel();
+        updateTunerButton();
+        return;
+    }
+
+    if (tunerPanel != nullptr)
+    {
+        tunerPanel = nullptr;
+        tunerDim = nullptr;
+        updateTunerButton();
+        keepKeyboardFocus();
+        return;
+    }
+
+    if (createTuner == nullptr)
+        return;
+    tunerPanel = createTuner();
+    if (tunerPanel == nullptr)
+        return;
+
+    tunerDim = std::make_unique<DimOverlay>();
+    tunerDim->onClick = [this] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)] { if (safe != nullptr && safe->tunerPanel != nullptr) safe->toggleTuner(); }); };
+    addAndMakeVisible (*tunerDim);
+    tunerPanel->onClose = [this]
+    {
+        // 自分のボタンの onClick の中で消さないよう、後で閉じる
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr && safe->tunerPanel != nullptr)
+                safe->toggleTuner();
+        });
+    };
+    addAndMakeVisible (*tunerPanel);
+    resized();
+    updateTunerButton();
+    grabKeyboardFocus();   // Esc で閉じられるように
+}
+
+void SessionListScreen::updateTunerButton()
+{
+    const auto open = tunerPanel != nullptr || (freePlay != nullptr && freePlay->isTunerOpen());
+    tunerButton.setToggleState (open, juce::dontSendNotification);
+}
+
+void SessionListScreen::refreshNativeViews()
+{
+    if (freePlay != nullptr)
+        freePlay->refreshNativeViews();
 }

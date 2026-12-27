@@ -14,12 +14,17 @@ struct SetlistCarryOver
 // 「次の曲」はセッション自体ではなく、これで決まる
 struct SessionOpenContext
 {
-    enum class Kind { Standalone, Setlist };
+    // FreePlay: 一覧の「フリー演奏」のタブ (作者の指示 2026-12-27)。音源・タブ譜は無く、ギターの音とメトロノームだけ。
+    // セッションは一覧に出さず、アプリの設定のフォルダの free-play.json に自動で保存する (FreePlayStore)
+    enum class Kind { Standalone, Setlist, FreePlay };
     Kind kind = Kind::Standalone;
     juce::String setlistId; // Setlist のときのみ
     juce::String entryId;   // Setlist のときのみ
 
     bool isSetlist() const noexcept { return kind == Kind::Setlist; }
+    bool isFreePlay() const noexcept { return kind == Kind::FreePlay; }
+
+    static SessionOpenContext forFreePlay() { return { Kind::FreePlay, {}, {} }; }
 
     static SessionOpenContext forSetlist (const juce::String& setlistId, const juce::String& entryId)
     {
