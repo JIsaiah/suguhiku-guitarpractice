@@ -184,7 +184,7 @@ void SetlistCard::paint (juce::Graphics& g)
     // 名前と、決めていればライブの日 (作者のレイアウト: 「セットリスト2　—　2026/11/21」)
     const auto title = setlist.liveDate.isEmpty() ? setlist.name
                                                   : setlist.name + "　—　"_jp + Setlist::formatLiveDate (setlist.liveDate);
-    g.drawText (title, header.withTrimmedBottom (headerHeight / 2 - 4).withTrimmedTop (10),
+    g.drawText (title, header.withTrimmedBottom (headerHeight / 2 - 4).withTrimmedTop (DesignTokens::Space::md),
                 juce::Justification::bottomLeft, true);
 
     g.setColour (findColour (ThemeColourIds::textMuted));
@@ -225,7 +225,7 @@ void SetlistCard::resized()
     // 右から「…」(枠なし)、少し空けて「通しで再生」
     header.removeFromRight (12);
     menuButton.setBounds (header.removeFromRight (36).withSizeKeepingCentre (36, 36));
-    header.removeFromRight (10);
+    header.removeFromRight (DesignTokens::Space::sm);
     playButton.setBounds (header.removeFromRight (168).reduced (0, 12));
 
     // 曲順は、開いたときの高さのまま置く (たたむ途中は、カードの外にはみ出す分が見えないだけ)
@@ -401,14 +401,14 @@ namespace
 
         void resized() override
         {
-            auto area = getBox().reduced (20, 16);
+            auto area = getBox().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg);
             title.setBounds (area.removeFromTop (28));
             area.removeFromTop (4);
-            hint.setBounds (area.removeFromTop (22));
+            hint.setBounds (area.removeFromTop (24));
             area.removeFromTop (8);
             editor.setBounds (area.removeFromTop (36));
             area.removeFromTop (4);
-            error.setBounds (area.removeFromTop (22));   // 入力欄の下に、読めなかったことを出す
+            error.setBounds (area.removeFromTop (24));   // 入力欄の下に、読めなかったことを出す
             auto buttons = area.removeFromBottom (36);
             cancelButton.setBounds (buttons.removeFromRight (120));
             buttons.removeFromRight (8);
@@ -418,7 +418,7 @@ namespace
         void inputAttemptWhenModal() override { editor.grabKeyboardFocus(); }
 
     private:
-        juce::Rectangle<int> getBox() const { return getLocalBounds().withSizeKeepingCentre (480, 230); }
+        juce::Rectangle<int> getBox() const { return getLocalBounds().withSizeKeepingCentre (480, 232); }
 
         void submit()
         {

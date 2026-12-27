@@ -260,7 +260,7 @@ void AppDialog::paint (juce::Graphics& g)
 
     if (messageText.isNotEmpty())
     {
-        area.removeFromTop (6);
+        area.removeFromTop (DesignTokens::Space::sm);
         const auto layout = makeMessageLayout ((float) area.getWidth());
         layout.draw (g, area.removeFromTop ((int) std::ceil (layout.getHeight())).toFloat());
     }
@@ -280,10 +280,10 @@ int AppDialog::contentHeight() const
 {
     int h = padding + 28;   // 題
     if (messageText.isNotEmpty())
-        h += 6 + (int) std::ceil (makeMessageLayout ((float) (boxWidth - padding * 2)).getHeight());
+        h += DesignTokens::Space::sm + (int) std::ceil (makeMessageLayout ((float) (boxWidth - padding * 2)).getHeight());
 
     for (const auto& f : fields)
-        h += 10 + (f.label != nullptr ? 20 : 0) + (f.editor != nullptr ? 34 : 30);
+        h += DesignTokens::Space::md + (f.label != nullptr ? 20 : 0) + DesignTokens::Size::controlMedium;
 
     h += validator != nullptr ? 26 : 8;   // 入力欄の下の知らせ
     h += 12 + 36 + padding;              // ボタン
@@ -302,17 +302,17 @@ void AppDialog::layoutBox (juce::Rectangle<int> box)
     auto area = box.reduced (padding);
     area.removeFromTop (28);
     if (messageText.isNotEmpty())
-        area.removeFromTop (6 + (int) std::ceil (makeMessageLayout ((float) area.getWidth()).getHeight()));
+        area.removeFromTop (DesignTokens::Space::sm + (int) std::ceil (makeMessageLayout ((float) area.getWidth()).getHeight()));
 
     for (auto& f : fields)
     {
-        area.removeFromTop (10);
+        area.removeFromTop (DesignTokens::Space::md);
         if (f.label != nullptr)
             f.label->setBounds (area.removeFromTop (20));
         if (f.editor != nullptr)
-            f.editor->setBounds (area.removeFromTop (34));
+            f.editor->setBounds (area.removeFromTop (DesignTokens::Size::controlMedium));
         if (f.combo != nullptr)
-            f.combo->setBounds (area.removeFromTop (30));
+            f.combo->setBounds (area.removeFromTop (DesignTokens::Size::controlMedium));
     }
 
     errorLabel.setBounds (area.removeFromTop (validator != nullptr ? 26 : 8).withTrimmedTop (4));

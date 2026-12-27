@@ -122,16 +122,16 @@ void DebugLogPanel::resized()
     auto area = getLocalBounds().reduced (16);
     heading.setBounds (area.removeFromTop (32));
     summary.setBounds (area.removeFromTop (60));
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
 
-    auto buttons = area.removeFromBottom (32);
-    reloadButton.setBounds (buttons.removeFromLeft (110));
-    buttons.removeFromLeft (8);
-    copyButton.setBounds (buttons.removeFromLeft (130));
-    dumpFolderButton.setBounds (buttons.removeFromRight (190));
-    buttons.removeFromRight (8);
-    logFolderButton.setBounds (buttons.removeFromRight (190));
+    auto buttons = area.removeFromBottom (DesignTokens::Size::controlMedium);
+    reloadButton.setBounds (buttons.removeFromLeft (112));
+    buttons.removeFromLeft (DesignTokens::Space::sm);
+    copyButton.setBounds (buttons.removeFromLeft (132));
+    dumpFolderButton.setBounds (buttons.removeFromRight (192));
+    buttons.removeFromRight (DesignTokens::Space::sm);
+    logFolderButton.setBounds (buttons.removeFromRight (192));
 
-    area.removeFromBottom (10);
+    area.removeFromBottom (DesignTokens::Space::md);
     text.setBounds (area);
 }

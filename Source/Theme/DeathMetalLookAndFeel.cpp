@@ -136,7 +136,7 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
         if (! button.getToggleState() && (highlighted || down))
         {
             g.setColour (findColour (ThemeColourIds::listSelection));
-            g.fillRoundedRectangle (bounds, 8.0f);
+            g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::md);   // 帯・塗りと同じ丸み (SessionListScreen)
         }
         return;
     }
@@ -369,9 +369,9 @@ void AppLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int 
 {
     const auto bounds = juce::Rectangle<int> (width, height).toFloat().reduced (0.5f);
     g.setColour (findColour (ThemeColourIds::panel));
-    g.fillRoundedRectangle (bounds, 8.0f);
+    g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::md);   // 浮かぶ箱はカードと同じ丸み (デザイン仕様 4 章)
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (bounds, 8.0f, 1.0f);
+    g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::md, 1.0f);
 }
 
 void AppLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
@@ -406,14 +406,14 @@ void AppLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle
         // 選んでいるもの: アクセントの色のチェック
         g.setColour (findColour (ThemeColourIds::accent).withMultipliedAlpha (isActive ? 1.0f : 0.4f));
         auto tick = getTickShape (1.0f);
-        g.fillPath (tick, tick.getTransformToScaleToFit (tickArea.withSizeKeepingCentre (13.0f, 13.0f), true));
+        g.fillPath (tick, tick.getTransformToScaleToFit (tickArea.withSizeKeepingCentre (12.0f, 12.0f), true));
         g.setColour (textColour.withMultipliedAlpha (isActive ? 1.0f : 0.4f));
     }
 
     if (hasSubMenu)
     {
         // 右向きの「›」
-        const auto arrow = r.removeFromRight (14).toFloat();
+        const auto arrow = r.removeFromRight (16).toFloat();
         const auto cx = arrow.getCentreX(), cy = arrow.getCentreY();
         juce::Path path;
         path.startNewSubPath (cx - 2.5f, cy - 5.0f);

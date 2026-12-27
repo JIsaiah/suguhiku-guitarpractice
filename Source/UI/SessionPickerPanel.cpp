@@ -42,7 +42,7 @@ void SessionPickerPanel::paintListBoxItem (int row, juce::Graphics& g, int width
         g.setColour (listBox.findColour (ThemeColourIds::accent));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
         g.drawText (count == 1 ? "追加済み"_jp : "追加済み×"_jp + juce::String (count),
-                    area.removeFromRight (90), juce::Justification::centredRight);
+                    area.removeFromRight (92), juce::Justification::centredRight);
     }
 
     g.setColour (listBox.findColour (juce::ListBox::textColourId));

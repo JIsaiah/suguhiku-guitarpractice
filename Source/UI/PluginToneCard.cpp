@@ -541,9 +541,10 @@ int PluginToneCard::getPreferredHeight() const
 {
     const bool needsHelp = state == State::notFound || state == State::error;
     const bool loading = state == State::loading;
-    return headerHeight + (needsHelp ? 4 + messageHeight + 6 + buttonHeight + 6 + buttonHeight : 0)
+    constexpr int gap = DesignTokens::Space::sm;
+    return headerHeight + (needsHelp ? 4 + messageHeight + gap + buttonHeight + gap + buttonHeight : 0)
                         + (loading ? 4 + 20 : 0)
-                        + 6 + buttonHeight;
+                        + gap + buttonHeight;
 }
 
 void PluginToneCard::resized()
@@ -556,9 +557,9 @@ void PluginToneCard::resized()
     {
         area.removeFromTop (4);
         messageLabel.setBounds (area.removeFromTop (messageHeight));
-        area.removeFromTop (6);
+        area.removeFromTop (DesignTokens::Space::sm);
         downloadButton.setBounds (area.removeFromTop (buttonHeight));
-        area.removeFromTop (6);
+        area.removeFromTop (DesignTokens::Space::sm);
         rescanButton.setBounds (area.removeFromTop (buttonHeight));
     }
     else if (state == State::loading)
@@ -568,7 +569,7 @@ void PluginToneCard::resized()
     }
 
     // 「プラグインを開く」「VSTを選択」「別ウィンドウで開く」を同じ幅で (作者のレイアウト)
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
     auto row = area.removeFromTop (buttonHeight);
     constexpr int gap = 8;
     const auto w = (row.getWidth() - 2 * gap) / 3;

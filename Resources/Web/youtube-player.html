@@ -261,6 +261,11 @@
       e.preventDefault();
       send("key", { key: "ShiftTab" });
     }
+    // Ctrl+W: アプリを閉じる (アプリに渡す)
+    if (e.code === "KeyW" && e.ctrlKey && ! e.shiftKey && ! e.altKey) {
+      e.preventDefault();
+      send("key", { key: "CtrlW" });
+    }
   });
 
   // ラジアルメニュー (アプリ側) の操作で、右クリックのメニューが出ないようにする

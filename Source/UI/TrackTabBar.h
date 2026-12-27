@@ -235,6 +235,6 @@ private:
 
         g.setColour (isActive ? (item.empty ? muted : text) : (hot ? text : muted));
         g.setFont (font);
-        g.drawFittedText (item.name, r.reduced (10, 0), juce::Justification::centred, 1, 1.0f);
+        g.drawFittedText (item.name, r.reduced (DesignTokens::Space::md, 0), juce::Justification::centred, 1, 1.0f);
     }
 };

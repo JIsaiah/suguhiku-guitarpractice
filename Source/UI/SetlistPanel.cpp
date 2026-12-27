@@ -14,7 +14,7 @@ void SetlistPanel::PastHeading::paint (juce::Graphics& g)
     const auto text = "過去のセトリ"_jp;
     const auto font = AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold));
     const auto textWidth = juce::GlyphArrangement::getStringWidthInt (juce::Font (font), text) + 24;
-    auto area = getLocalBounds().reduced (28, 0);
+    auto area = getLocalBounds().reduced (DesignTokens::Space::xxl, 0);
     const auto centre = area.getCentreX();
     const auto y = (float) area.getCentreY();
 

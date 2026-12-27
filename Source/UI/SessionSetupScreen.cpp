@@ -257,11 +257,11 @@ void SessionSetupScreen::updateState()
 void SessionSetupScreen::resized()
 {
     // ポップアップの中 (背景はポップアップの箱が描く)
-    auto area = getLocalBounds().reduced (24, 18);
+    auto area = getLocalBounds().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg);
 
     constexpr int labelWidth = 120;
-    constexpr int rowHeight = 34;
-    constexpr int gap = 10;
+    constexpr int rowHeight = DesignTokens::Size::controlMedium;
+    constexpr int gap = DesignTokens::Space::md;   // 行 + すき間 = 44 (前の 34 + 10 と同じ)
     const int editorWidth = area.getWidth() - labelWidth;
 
     const auto nextRow = [&] (juce::Label& label)
@@ -290,7 +290,7 @@ void SessionSetupScreen::resized()
     scoreValue.setBounds (scoreRow);
 
     auto bpmRow = nextRow (bpmLabel);
-    tapButton.setBounds (bpmRow.removeFromRight (90));
+    tapButton.setBounds (bpmRow.removeFromRight (92));
     bpmRow.removeFromRight (8);
     bpmSlider.setBounds (bpmRow);
     // BPM の案内 (タブ譜から入れた・テンポが無い) は、BPM の下の行に小さく
@@ -298,8 +298,8 @@ void SessionSetupScreen::resized()
 
     tuningEditor.setBounds (nextRow (tuningLabel).removeFromLeft (editorWidth));
 
-    auto buttons = getLocalBounds().reduced (24, 18).removeFromBottom (40);
+    auto buttons = getLocalBounds().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg).removeFromBottom (DesignTokens::Size::controlLarge);
     startButton.setBounds (buttons.removeFromRight (180));
     buttons.removeFromRight (12);
-    cancelButton.setBounds (buttons.removeFromRight (130));
+    cancelButton.setBounds (buttons.removeFromRight (132));
 }

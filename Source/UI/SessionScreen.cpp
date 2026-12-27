@@ -3264,6 +3264,13 @@ void SessionScreen::handlePageKey (const juce::String& key)
     else if (key == "Enter")      perform (Command::tapTempo);
     else if (key == "Escape")     handleEscape();
     else if (key == "ShiftTab")   stepTab (1);
+    else if (key == "CtrlW")
+    {
+        // Ctrl+W: アプリを閉じる (ウィンドウの × と同じ。MainWindow::keyPressed)
+        AppLog::write ("Ctrl+W が押された (ページの上)"_jp);
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        return;
+    }
 
     // タブ譜の編集中は、キーをページに残す (数字キーで続けて編集できるように)
     if (! scoreViewer.isEditing())

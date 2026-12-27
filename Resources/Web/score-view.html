@@ -1008,6 +1008,11 @@
       e.preventDefault();
       send("key", { key: "ShiftTab" });
     }
+    // Ctrl+W: アプリを閉じる (アプリに渡す)
+    if (e.code === "KeyW" && e.ctrlKey && ! e.shiftKey && ! e.altKey) {
+      e.preventDefault();
+      send("key", { key: "CtrlW" });
+    }
   });
 
   // ---- タブ譜の編集 (作者の指示。Guitar Pro 7 以降の .gp だけ) ----

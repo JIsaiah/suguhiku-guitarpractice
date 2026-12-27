@@ -51,7 +51,7 @@ public:
 
     // 後ろの画面を暗くする幕 (ダイアログ・ポップアップ・丸いメニュー・チューナーの後ろ)。濃さはアプリ中でそろえる。
     // amount: 0〜1 (開くときのアニメーション用)
-    static void fillScrim (juce::Graphics& g, float amount = 1.0f) { g.fillAll (juce::Colours::black.withAlpha (0.4f * amount)); }
+    static void fillScrim (juce::Graphics& g, float amount = 1.0f) { g.fillAll (juce::Colours::black.withAlpha (0.4f * amount)); }   // design-ok: 幕はどのテーマでも黒 (デザイン仕様 3 章)
 
     // 一覧の選んでいる行 (・マウスを乗せた行) の塗り。ボタンと同じ角の丸みにする (四角だと浮いて見える。作者の指示)
     static void fillListHighlight (juce::Graphics& g, juce::Rectangle<int> row, juce::Colour colour)

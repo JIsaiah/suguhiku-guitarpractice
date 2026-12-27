@@ -251,6 +251,20 @@ private:
             JUCEApplication::getInstance()->systemRequestedQuit();
         }
 
+        // Ctrl+W でアプリを閉じる (× と同じ。未保存なら確認が出る。作者の指示 2026-12-27)。
+        // どの画面でも、画面が使わなかったキーはここまで上がってくる。タブ譜・動画のページの上で押したときは、
+        // ページがアプリに渡す (SessionScreen::handlePageKey)
+        bool keyPressed (const juce::KeyPress& key) override
+        {
+            if (key == juce::KeyPress ('w', juce::ModifierKeys::ctrlModifier, 0))
+            {
+                AppLog::write ("Ctrl+W が押された"_jp);
+                JUCEApplication::getInstance()->systemRequestedQuit();
+                return true;
+            }
+            return DocumentWindow::keyPressed (key);
+        }
+
     private:
         // 題名の帯 (Windows が描く帯) を、アプリの背景・文字の色にそろえる。テーマ・デスメタルモードを変えたときも。
         // タスクバー・Alt+Tab のアイコン (作者の指示: app-logo-1.svg) も、テーマのアクセントの色にする (作者の指示)

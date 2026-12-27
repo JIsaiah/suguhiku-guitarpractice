@@ -110,14 +110,14 @@ void SetlistBar::paint (juce::Graphics& g)
 
 void SetlistBar::resized()
 {
-    auto area = getLocalBounds().reduced (14, 0);
-    progressArea = area.removeFromBottom (10).removeFromTop (4);
+    auto area = getLocalBounds().reduced (DesignTokens::Space::lg, 0);
+    progressArea = area.removeFromBottom (DesignTokens::Space::md).removeFromTop (4);
 
     auto buttons = area.withSizeKeepingCentre (area.getWidth(), juce::jmin (40, area.getHeight() - 16));   // 帯を高くしても、ボタンは前の高さ
-    stopButton.setBounds (buttons.removeFromRight (170));
+    stopButton.setBounds (buttons.removeFromRight (172));
     buttons.removeFromRight (12);
     nextButton.setBounds (buttons.removeFromRight (120));
-    buttons.removeFromRight (6);
+    buttons.removeFromRight (DesignTokens::Space::sm);
     previousButton.setBounds (buttons.removeFromRight (120));
 
     textArea = area.withRight (previousButton.getX() - 16);

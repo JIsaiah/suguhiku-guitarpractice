@@ -306,7 +306,7 @@ void RadialMenu::Window::paint (juce::Graphics& g)
     {
         juce::Path disc;
         disc.addEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre));
-        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), 28, { 0, 8 }).drawForPath (g, disc);
+        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), 28, { 0, 8 }).drawForPath (g, disc);   // design-ok: 影はどのテーマでも黒
     }
 
     // 扇形: 選んでいないものを先に、選んでいるもの (外に伸びる) を最後に描く
@@ -369,7 +369,7 @@ void RadialMenu::Window::paint (juce::Graphics& g)
     g.setColour (muted);
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
     g.drawFittedText (hovered < 0 ? "離すと閉じる"_jp : juce::String(),
-                      hub.reduced (6.0f).toNearestInt(), juce::Justification::centred, 2);
+                      hub.reduced ((float) DesignTokens::Space::sm).toNearestInt(), juce::Justification::centred, 2);
 
     g.restoreState();
 }
