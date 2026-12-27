@@ -2717,7 +2717,7 @@ void SessionScreen::placeBigMetronome()
     const auto screen = getScreenBounds();
     const auto count = juce::jlimit (1, 32, metronomeDots.getCount());
     const auto width = juce::jmin (juce::roundToInt (screen.getWidth() * 0.7), 260 + count * 110);
-    const auto bounds = juce::Rectangle<int> (width, 220).withCentre (screen.getCentre());
+    const auto bounds = juce::Rectangle<int> (width, 300).withCentre (screen.getCentre());   // 拍の光が上下で切れない高さ (前は 220)
 
     if (bigMetronome->getBounds() != bounds)
         bigMetronome->setBounds (bounds);
@@ -5578,9 +5578,12 @@ void SessionScreen::resized()
         {
             // 横長の帯にする (拍子とドットを 1 列に。縦に長いと、ドットが縦に並んでしまう)
             const auto inner = area.reduced (DesignTokens::Space::xxl);
-            freeBigDots.setBounds (inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (inner.getHeight(), inner.getWidth() / 5)));
+            // 高さは拍の光が上下で切れない分 (作者の指示 2026-12-27: 前の幅の 1/5 では光が切れた)
+            freeBigDots.setBounds (inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (inner.getHeight(), inner.getWidth() / 3)));
         }
         freeBigDots.setVisible (freeBigMetronome);
+        if (freeMeterInput.isOpen())
+            freeMeterInput.close();   // 並びが変わったら、拍子の入力のカードは閉じる (下に出した拍子の場所が動くため)
         hidePracticeOnlyComponents();
     }
     else
@@ -5687,8 +5690,21 @@ void SessionScreen::setUpFreePlay()
     freeMetronomeSwapButton.onClick = [this] { toggleFreeBigMetronome(); };
 
     freeBigDots.setLarge (true);
-    freeBigDots.setInterceptsMouseClicks (false, false);
     addChildComponent (freeBigDots);
+
+    // 拍子・ドットを押したら、大きなメトロノームの窓ではなく、拍子の下に入力のカードを出す (作者の指示 2026-12-27)。
+    // 右のパネルのカードでも、左の枠の大きなメトロノームでも同じ
+    metronomeDots.onClick = [this] { showFreeMeterInput (metronomeDots); };
+    metronomeDots.setTooltip ("押して拍子を入力 (右クリックでよく使う拍子)"_jp);
+    freeBigDots.onClick = [this] { showFreeMeterInput (freeBigDots); };
+    freeBigDots.onRightClick = [this] { showMeterMenu(); };
+    freeBigDots.setTooltip ("押して拍子を入力 (右クリックでよく使う拍子)"_jp);
+    freeBigDots.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    freeMeterInput.onCommit = [this] (int numerator, int denominator)
+    {
+        setMeter (numerator, denominator);   // ドットはタイマーが描き直す。自動保存も、タイマーが変わったことに気づいて行う
+    };
+    addChildComponent (freeMeterInput);   // 右のパネルの中に入れると、カードの外 (パネルの端) で切れるので、画面に直に置く
 
     // VST の画面は開かずに始める (作者の指示 2026-12-27: 開くとタブを切り替えたときに画面が一瞬止まる)。
     // 開くのは、音色のカードの「プラグインを開く」か、VST を選び直したとき
@@ -5720,7 +5736,7 @@ void SessionScreen::layoutFreeMetronomeCard (juce::Rectangle<int> card, int labe
 void SessionScreen::hidePracticeOnlyComponents()
 {
     const std::initializer_list<const juce::Component*> keep {
-        &sideScroll, &sidePanelButton, &splitter, &pluginCard.getMainView(), &freeBigDots,
+        &sideScroll, &sidePanelButton, &splitter, &pluginCard.getMainView(), &freeBigDots, &freeMeterInput,
         &loadingOverlay, &dimOverlay, tunerPanel.get(), tonePanel.get() };
     for (auto* child : getChildren())
         if (child->isVisible() && std::find (keep.begin(), keep.end(), child) == keep.end())
@@ -5736,6 +5752,14 @@ void SessionScreen::hidePracticeOnlyComponents()
     for (auto* child : sideContent.getChildren())
         if (child->isVisible() && std::find (keepInPanel.begin(), keepInPanel.end(), child) == keepInPanel.end())
             child->setVisible (false);
+}
+
+void SessionScreen::showFreeMeterInput (MetronomeDots& from)
+{
+    if (usesScoreBars())   // フリー演奏ではタブ譜が無いので来ないが、念のため
+        return;
+    // 拍子の文字 ("4/4") の下に出す。場所はこの画面の座標に直す (右のパネルはスクロールするので、開くときに測る)
+    freeMeterInput.open (session.meterNumerator, session.meterDenominator, getLocalArea (&from, from.getLabelBounds()));
 }
 
 void SessionScreen::toggleFreeBigMetronome()

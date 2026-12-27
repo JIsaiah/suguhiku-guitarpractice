@@ -437,6 +437,36 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                     snap (freeList, 1280, 800, "free_bigmetronome" + suffix);
                     appSettings.setFreePlayBigMetronome (false);
 
+                    // 大きなメトロノームの拍の光 (小節の頭・最後の拍)。上下・右で切れていないか
+                    for (const int beat : { 0, 3 })
+                    {
+                        MetronomeDots glowDots;
+                        glowDots.setLarge (true);
+                        glowDots.setState (4, 4, beat);
+                        snap (glowDots, 760, 253, "metronome_glow" + juce::String (beat) + suffix);
+                    }
+
+                    // 拍子の入力 (フリー演奏のカードの拍子を押したとき)
+                    {
+                        MeterInput meterInput;
+                        meterInput.setSize (MeterInput::preferredWidth, MeterInput::preferredHeight);
+                        meterInput.open (7, 8, {});
+                        snap (meterInput, MeterInput::preferredWidth, MeterInput::preferredHeight, "meter_input" + suffix);
+                        meterInput.close();
+                    }
+
+                    // フリー演奏で拍子を押したところ (右のパネルのカード・左の枠の大きなメトロノーム)
+                    for (const bool big : { false, true })
+                    {
+                        appSettings.setFreePlayBigMetronome (big);
+                        auto freeScreen = std::make_unique<SessionScreen> (engine, store, theme, appSettings, youtube, scoreViewer,
+                                                                           FreePlayStore::load(), SessionOpenContext::forFreePlay());
+                        freeScreen->setSize (1216, 700);
+                        freeScreen->openMeterInputForSnapshot();
+                        snap (*freeScreen, 1216, 700, (big ? "free_meter_big" : "free_meter") + suffix);
+                    }
+                    appSettings.setFreePlayBigMetronome (false);
+
                     // 一覧でチューナーを開いたところ
                     freeList.showTab (SessionListScreen::Tab::sessions);
                     freeList.openTunerForSnapshot();

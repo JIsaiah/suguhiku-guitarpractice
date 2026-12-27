@@ -1152,6 +1152,14 @@ public:
 
     int getCount() const noexcept { return count; }
 
+    // 左の拍子の文字 ("4/4") の場所 (paint と同じ計算)。拍子の入力のカードを、この下に出すため
+    juce::Rectangle<int> getLabelBounds() const
+    {
+        const auto labelSize = large ? (float) getHeight() * 0.32f : DesignTokens::FontSize::label;
+        return getLocalBounds().toFloat().withWidth (labelSize * 2.6f)
+                   .withSizeKeepingCentre (labelSize * 2.6f, labelSize * 1.2f).withX (0.0f).getSmallestIntegerContainer();
+    }
+
     // 大きく表示する (画面の真ん中に出すとき)。ドットと拍子の文字を、部品の高さに合わせて大きくする
     void setLarge (bool shouldBeLarge) { large = shouldBeLarge; repaint(); }
 
@@ -1199,8 +1207,16 @@ public:
                     rows = r;
 
         const auto perRow = (count + rows - 1) / rows;
-        const auto pitch = pitchFor (rows);
-        const auto radius = juce::jlimit (2.0f, large ? area.getHeight() * 0.3f : 7.0f, pitch * 0.36f);
+        auto pitch = pitchFor (rows);
+        // 大きな表示: 拍の光 (いちばん外の輪 = 半径の 1.88 倍、小節の頭はさらに 1.25 倍) が部品の上下・右で切れないように、
+        // 半径を高さで抑え、右に光の分の余白を取る (作者の指示 2026-12-27: 光が上下で切れていた)
+        if (large)
+        {
+            area.removeFromRight (area.getHeight() * 0.2f);
+            pitch = pitchFor (rows);
+        }
+        const auto maxRadius = large ? area.getHeight() * 0.5f / ((float) rows * 1.25f * 1.88f) : 7.0f;
+        const auto radius = juce::jlimit (2.0f, juce::jmax (2.0f, maxRadius), pitch * 0.36f);
         const auto top = area.getCentreY() - pitch * (float) rows * 0.5f;   // 何列でも、縦は真ん中にそろえる
         const auto accent = findColour (ThemeColourIds::accent);
         const auto idle = findColour (ThemeColourIds::textMuted);
@@ -1243,6 +1259,172 @@ private:
     int count = 4, unit = 4, active = -1;
     double litAtMs = 0.0;
     bool large = false;
+};
+
+// 拍子の入力 (フリー演奏のメトロノーム。作者の指示 2026-12-27)。
+// 拍子の表示の下に出る、小さな浮かぶカード (右クリックのメニューと同じ見た目)。上に「拍子」、下に「[分子] / [分母]」の 2 つの欄。
+// それぞれ 2 桁まで、数字だけ。左の欄で Enter か 2 桁目を入れると右の欄へ、右の欄で Enter か 2 桁目を入れると決める (onCommit)。
+// Esc か、カードの外を押すと、決めずに閉じる (onCancel)
+class MeterInput final : public juce::Component
+{
+public:
+    ~MeterInput() override { juce::Desktop::getInstance().removeGlobalMouseListener (&outsideClicks); }
+
+    MeterInput()
+    {
+        for (auto* box : { &numeratorBox, &denominatorBox })
+        {
+            box->setInputRestrictions (2, "0123456789");
+            box->setJustification (juce::Justification::centred);
+            box->setSelectAllWhenFocused (true);
+            box->setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::body, juce::Font::bold)));
+            box->onEscapeKey = [this] { cancel(); };
+            addAndMakeVisible (*box);
+        }
+        numeratorBox.onReturnKey = [this] { focusDenominator(); };
+        numeratorBox.onTextChange = [this] { if (numeratorBox.getText().length() >= 2) focusDenominator(); };
+        denominatorBox.onReturnKey = [this] { commit(); };
+        denominatorBox.onTextChange = [this] { if (denominatorBox.getText().length() >= 2) commit(); };
+    }
+
+    std::function<void (int numerator, int denominator)> onCommit;
+    std::function<void()> onCancel;
+
+    static constexpr int padding = DesignTokens::Space::md, headingHeight = 18, boxHeight = 32;
+    static constexpr int preferredWidth = 128, preferredHeight = padding * 2 + headingHeight + DesignTokens::Space::xs + boxHeight;
+
+    // 今の拍子を入れて開き、左の欄を選ぶ。below: 拍子の表示 (親の座標)。その下に、左をそろえて出す (親からはみ出すときは中へずらす)
+    void open (int numerator, int denominator, juce::Rectangle<int> below)
+    {
+        numeratorBox.setText (juce::String (numerator), juce::dontSendNotification);
+        denominatorBox.setText (juce::String (denominator), juce::dontSendNotification);
+        if (auto* parent = getParentComponent())
+        {
+            auto bounds = juce::Rectangle<int> (preferredWidth, preferredHeight)
+                              .withPosition (below.getX(), below.getBottom() + DesignTokens::Space::xs);
+            setBounds (bounds.constrainedWithin (parent->getLocalBounds().reduced (DesignTokens::Space::sm)));
+        }
+        closing = false;
+        setVisible (true);
+        toFront (false);
+        juce::Desktop::getInstance().addGlobalMouseListener (&outsideClicks);
+        numeratorBox.grabKeyboardFocus();
+        numeratorBox.selectAll();
+    }
+
+    // 選んでいる数字 (開いたとき・欄を移ったとき) が読めるように、選択の塗りは薄いアクセント、字はふつうの色
+    void lookAndFeelChanged() override
+    {
+        for (auto* box : { &numeratorBox, &denominatorBox })
+        {
+            box->setColour (juce::TextEditor::highlightColourId, findColour (ThemeColourIds::accent).withAlpha (0.35f));
+            box->setColour (juce::TextEditor::highlightedTextColourId, findColour (juce::Label::textColourId));
+            box->applyColourToAllText (findColour (juce::Label::textColourId));
+        }
+    }
+    void parentHierarchyChanged() override { lookAndFeelChanged(); }
+
+    bool isOpen() const noexcept { return isVisible() && ! closing; }
+    void close() { cancel(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        // 右クリックのメニューと同じ面 (AppLookAndFeel::drawPopupMenuBackground)
+        getLookAndFeel().drawPopupMenuBackground (g, getWidth(), getHeight());
+
+        g.setColour (findColour (ThemeColourIds::textMuted));
+        g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold)));
+        g.drawText ("拍子"_jp, headingArea, juce::Justification::centredLeft);
+
+        g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::subtitle, juce::Font::bold)));
+        g.drawText ("/", slashArea, juce::Justification::centred);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (padding);
+        headingArea = area.removeFromTop (headingHeight);
+        area.removeFromTop (DesignTokens::Space::xs);
+        const auto boxWidth = (area.getWidth() - slashWidth) / 2;
+        numeratorBox.setBounds (area.removeFromLeft (boxWidth));
+        slashArea = area.removeFromLeft (slashWidth);
+        denominatorBox.setBounds (area);
+    }
+
+    // 2 つの欄の外へ入力が移ったら (ほかの場所を押した)、決めずに閉じる。欄から欄へ移るときは閉じない
+    void focusOfChildComponentChanged (FocusChangeType) override
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer (this)]
+        {
+            if (safe != nullptr && safe->isVisible() && ! safe->hasKeyboardFocus (true))
+                safe->cancel();
+        });
+    }
+
+private:
+    void focusDenominator()
+    {
+        if (numeratorBox.getText().getIntValue() < 1)   // 空・0 は進まない
+        {
+            numeratorBox.selectAll();
+            return;
+        }
+        denominatorBox.grabKeyboardFocus();
+        denominatorBox.selectAll();
+    }
+
+    void commit()
+    {
+        const auto n = numeratorBox.getText().getIntValue();
+        const auto d = denominatorBox.getText().getIntValue();
+        if (n < 1) { numeratorBox.grabKeyboardFocus(); numeratorBox.selectAll(); return; }
+        if (d < 1) { denominatorBox.selectAll(); return; }
+        if (closing)
+            return;
+        closing = true;   // 閉じる途中で、入力の移動の知らせからもう一度呼ばれないように
+        hide();
+        if (onCommit != nullptr)
+            onCommit (n, d);
+    }
+
+    void cancel()
+    {
+        if (closing)
+            return;
+        closing = true;
+        hide();
+        if (onCancel != nullptr)
+            onCancel();
+    }
+
+    void hide()
+    {
+        juce::Desktop::getInstance().removeGlobalMouseListener (&outsideClicks);
+        setVisible (false);
+    }
+
+    // カードの外を押したら閉じる (入力の行き先が変わらない場所 (パネルの余白など) を押したときのため)
+    struct OutsideClicks final : public juce::MouseListener
+    {
+        explicit OutsideClicks (MeterInput& o) : owner (o) {}
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (! owner.isShowing() || owner.getScreenBounds().contains (e.getScreenPosition()))
+                return;
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MeterInput> (&owner)]
+            {
+                if (safe != nullptr)
+                    safe->cancel();
+            });
+        }
+        MeterInput& owner;
+    };
+
+    static constexpr int slashWidth = 24;
+    juce::TextEditor numeratorBox, denominatorBox;
+    juce::Rectangle<int> headingArea, slashArea;
+    OutsideClicks outsideClicks { *this };
+    bool closing = false;
 };
 
 // メトロノームのビジュアライザーを、画面の真ん中に大きく出すウィンドウ (小さいドットをクリックすると出る)。

@@ -42,6 +42,7 @@ public:
     bool isFreePlay() const noexcept { return openContext.isFreePlay(); }
     void toggleTunerPanel() { toggleTuner(); }   // 一覧の音叉のボタンから (フリー演奏のタブのとき)
     bool isTunerOpen() const noexcept { return tunerPanel != nullptr; }
+    void openMeterInputForSnapshot() { showFreeMeterInput (freeBigMetronome ? freeBigDots : metronomeDots); }   // 開発用 (DevSnapshots)
     std::function<void (bool open)> onTunerOpenChanged;   // チューナーを開いた・閉じた (一覧の音叉のボタンの見た目)
     // 準備ができるまでの「読み込み中…」の後ろに、この画像 (一覧の写し) を出す。練習画面は準備ができてから見える
     void setLoadingBackground (const juce::Image& image) { loadingOverlay.background = image; loadingOverlay.repaint(); }
@@ -484,6 +485,8 @@ private:
     SectionHeading freeMetronomeHeading { "メトロノーム"_jp };
     IconButton freeMetronomeSwapButton { Icons::switchArrows };   // 大きなメトロノームを左の大きな枠に出す・戻す
     MetronomeDots freeBigDots;                                    // 左の大きな枠の大きなメトロノーム
+    MeterInput freeMeterInput;                                    // 拍子の入力 (拍子・ドットを押すと、その下に浮かぶカード)
+    void showFreeMeterInput (MetronomeDots& from);
     juce::Rectangle<int> freeMainArea;                            // 左の大きな枠
     bool freeBigMetronome = false;
     double freeSaveCheckedAtMs = 0.0;
