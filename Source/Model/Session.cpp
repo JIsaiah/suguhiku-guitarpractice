@@ -1,4 +1,11 @@
 #include "Session.h"
+#include <array>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -170,13 +177,312 @@ namespace
     }
 }
 
+//==============================================================================
+// VST の状態の保存の形 (2026-12-27 作者の指示)。くわしくは Session.h の PluginStateCodec と コード解説.md
+namespace PluginStateCodec
+{
+    namespace
+    {
+        constexpr const char* zlibPrefix = "zlib:";
+        constexpr int compressionLevel = 1;   // zlib の強さ (1 = 速い・9 = 小さい)。6 は 1 より 1 割小さいが、Debug で縮めるのに 2 倍以上かかる
+        constexpr size_t maxStateBytes = 256u * 1024 * 1024;   // 開いたときに広げてよい大きさの上限 (壊れた・作り変えたファイル対策)
+
+        static_assert (sizeof (juce::String::CharPointerType::CharType) == 1, "juce::String の中身が UTF-8 であること");
+
+        // 長い ASCII の文字を juce::String にする。JUCE の作り方は 1 文字ずつ調べるので (Debug で遅い)、まとめて写す
+        juce::String stringFromAscii (const char* text, size_t length)
+        {
+            juce::String result;
+            result.preallocateBytes (length + 1);
+            auto* dest = const_cast<char*> (result.getCharPointer().getAddress());
+            std::memcpy (dest, text, length);
+            dest[length] = 0;
+            return result;
+        }
+
+        //--------------------------------------------------------------------------
+        // JUCE の MemoryBlock::toBase64Encoding の形 ("大きさ.文字")。JUCE は 6 ビットごとに関数を呼ぶので
+        // (Debug で 2 MB に 0.1 秒近く)、3 バイト = 4 文字ずつ組み立てる。JUCE と同じ文字になることはテストで確かめる
+        constexpr char juceAlphabet[] = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+";
+
+        juce::String juceBase64Encode (const juce::uint8* data, size_t size)
+        {
+            const auto prefix = std::to_string (size) + ".";
+            const size_t numChars = (size * 8 + 5) / 6;
+            std::string out;
+            out.resize (prefix.size() + numChars);
+            std::memcpy (out.data(), prefix.data(), prefix.size());
+            auto* d = out.data() + prefix.size();
+
+            size_t i = 0;
+            for (; i + 3 <= size; i += 3)
+            {
+                // JUCE はビットを下から順に読む (1 バイト目の下位ビットが 1 文字目)
+                const auto v = (juce::uint32) data[i] | ((juce::uint32) data[i + 1] << 8) | ((juce::uint32) data[i + 2] << 16);
+                *d++ = juceAlphabet[v & 63];
+                *d++ = juceAlphabet[(v >> 6) & 63];
+                *d++ = juceAlphabet[(v >> 12) & 63];
+                *d++ = juceAlphabet[(v >> 18) & 63];
+            }
+            if (const auto rest = size - i; rest > 0)
+            {
+                auto v = (juce::uint32) data[i];
+                if (rest == 2)
+                    v |= (juce::uint32) data[i + 1] << 8;
+                const size_t chars = rest == 1 ? 2 : 3;
+                for (size_t k = 0; k < chars; ++k)
+                    *d++ = juceAlphabet[(v >> (6 * k)) & 63];
+            }
+            return stringFromAscii (out.data(), out.size());
+        }
+
+        // JUCE の形を読む。JUCE がこの大きさ・中身で書いたときと 1 文字も違わないものだけを受け付ける
+        // (そうでなければ、広げて戻したときに元と違う文字になる)
+        bool juceBase64Decode (const char* text, size_t length, juce::MemoryBlock& out)
+        {
+            static const auto decodeTable = []
+            {
+                std::array<int, 256> table {};
+                table.fill (-1);
+                for (int k = 0; k < 64; ++k)
+                    table[(unsigned char) juceAlphabet[k]] = k;
+                return table;
+            }();
+
+            size_t dot = 0;
+            while (dot < length && text[dot] >= '0' && text[dot] <= '9')
+                ++dot;
+            if (dot == 0 || dot > 10 || dot >= length || text[dot] != '.' || (dot > 1 && text[0] == '0'))
+                return false;
+            const auto size = (size_t) std::stoull (std::string (text, dot));
+            if (size > maxStateBytes || length - dot - 1 != (size * 8 + 5) / 6)
+                return false;
+
+            out.setSize (size, false);
+            auto* bytes = static_cast<juce::uint8*> (out.getData());
+            const auto* src = reinterpret_cast<const unsigned char*> (text + dot + 1);
+            size_t i = 0;
+            for (; i + 3 <= size; i += 3, src += 4)
+            {
+                const int a = decodeTable[src[0]], b = decodeTable[src[1]], c = decodeTable[src[2]], e = decodeTable[src[3]];
+                if ((a | b | c | e) < 0)
+                    return false;
+                const auto v = (juce::uint32) a | ((juce::uint32) b << 6) | ((juce::uint32) c << 12) | ((juce::uint32) e << 18);
+                bytes[i] = (juce::uint8) v;
+                bytes[i + 1] = (juce::uint8) (v >> 8);
+                bytes[i + 2] = (juce::uint8) (v >> 16);
+            }
+            if (const auto rest = size - i; rest > 0)
+            {
+                const size_t chars = rest == 1 ? 2 : 3;
+                juce::uint32 v = 0;
+                for (size_t k = 0; k < chars; ++k)
+                {
+                    const int x = decodeTable[src[k]];
+                    if (x < 0)
+                        return false;
+                    v |= (juce::uint32) x << (6 * k);
+                }
+                if ((v >> (8 * rest)) != 0)
+                    return false;   // 使わないビットが 0 でない: JUCE が書いた形ではない
+                bytes[i] = (juce::uint8) v;
+                if (rest == 2)
+                    bytes[i + 1] = (juce::uint8) (v >> 8);
+            }
+            return true;
+        }
+
+        //--------------------------------------------------------------------------
+        // ふつうの Base64 (A-Z a-z 0-9 + /、= で埋める)。縮めたバイトを JSON に入れるのに使う
+        constexpr char standardAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+        std::string standardBase64Encode (const void* data, size_t size)
+        {
+            const auto* p = static_cast<const juce::uint8*> (data);
+            std::string out;
+            out.resize ((size + 2) / 3 * 4);
+            auto* d = out.data();
+            size_t i = 0;
+            for (; i + 3 <= size; i += 3)
+            {
+                const auto v = ((juce::uint32) p[i] << 16) | ((juce::uint32) p[i + 1] << 8) | p[i + 2];
+                *d++ = standardAlphabet[(v >> 18) & 63];
+                *d++ = standardAlphabet[(v >> 12) & 63];
+                *d++ = standardAlphabet[(v >> 6) & 63];
+                *d++ = standardAlphabet[v & 63];
+            }
+            if (const auto rest = size - i; rest > 0)
+            {
+                auto v = (juce::uint32) p[i] << 16;
+                if (rest == 2)
+                    v |= (juce::uint32) p[i + 1] << 8;
+                *d++ = standardAlphabet[(v >> 18) & 63];
+                *d++ = standardAlphabet[(v >> 12) & 63];
+                *d++ = rest == 2 ? standardAlphabet[(v >> 6) & 63] : '=';
+                *d++ = '=';
+            }
+            return out;
+        }
+
+        bool standardBase64Decode (const char* text, size_t length, std::vector<juce::uint8>& out)
+        {
+            static const auto decodeTable = []
+            {
+                std::array<int, 256> table {};
+                table.fill (-1);
+                for (int k = 0; k < 64; ++k)
+                    table[(unsigned char) standardAlphabet[k]] = k;
+                return table;
+            }();
+
+            if (length % 4 != 0)
+                return false;
+            out.clear();
+            out.reserve (length / 4 * 3);
+            const auto* src = reinterpret_cast<const unsigned char*> (text);
+            for (size_t i = 0; i < length; i += 4)
+            {
+                const bool last = i + 4 == length;
+                const int pad = last ? (src[i + 3] == '=' ? (src[i + 2] == '=' ? 2 : 1) : 0) : 0;
+                const int a = decodeTable[src[i]], b = decodeTable[src[i + 1]];
+                const int c = pad >= 2 ? 0 : decodeTable[src[i + 2]];
+                const int e = pad >= 1 ? 0 : decodeTable[src[i + 3]];
+                if ((a | b | c | e) < 0)
+                    return false;
+                const auto v = ((juce::uint32) a << 18) | ((juce::uint32) b << 12) | ((juce::uint32) c << 6) | (juce::uint32) e;
+                out.push_back ((juce::uint8) (v >> 16));
+                if (pad < 2)
+                    out.push_back ((juce::uint8) (v >> 8));
+                if (pad < 1)
+                    out.push_back ((juce::uint8) v);
+            }
+            return true;
+        }
+
+        //--------------------------------------------------------------------------
+        // 同じ状態を何度も縮めない・広げないように、最近のものを覚えておく (保存するたびに数 MB を縮め直すと遅いため)
+        struct Remembered
+        {
+            juce::String from, to;
+        };
+        std::mutex lock;
+        std::deque<Remembered> compressed, decompressed;
+        constexpr size_t rememberCount = 8;
+
+        // 同じ文字か。juce::String は中身を共有するので、まず同じ入れ物かを見る (数 MB を比べずに済む)
+        bool sameText (const juce::String& a, const juce::String& b)
+        {
+            return a.getCharPointer().getAddress() == b.getCharPointer().getAddress() || a == b;
+        }
+
+        std::optional<juce::String> recall (const std::deque<Remembered>& list, const juce::String& from)
+        {
+            const std::scoped_lock guard (lock);
+            for (const auto& r : list)
+                if (sameText (r.from, from))
+                    return r.to;
+            return std::nullopt;
+        }
+
+        void remember (std::deque<Remembered>& list, const juce::String& from, const juce::String& to)
+        {
+            const std::scoped_lock guard (lock);
+            list.push_front ({ from, to });
+            if (list.size() > rememberCount)
+                list.pop_back();
+        }
+    }
+
+    juce::String compress (const juce::String& state)
+    {
+        if (state.length() < 1024)
+            return state;   // 短いものは縮めても読みにくくなるだけ
+        if (auto known = recall (compressed, state))
+            return *known;
+
+        // JUCE の MemoryBlock::toBase64Encoding の文字 (アプリが書いたもの) だけを縮める。
+        // 広げたときに 1 文字もちがわずに戻るもの (JUCE が書いた形そのもの) でなければ、そのまま書く
+        juce::MemoryBlock raw;
+        const auto* text = state.toRawUTF8();
+        if (! juceBase64Decode (text, std::strlen (text), raw))
+            return state;
+
+        juce::MemoryOutputStream packed;
+        {
+            juce::GZIPCompressorOutputStream zip (packed, compressionLevel);   // zlib の形
+            zip.write (raw.getData(), raw.getSize());
+        }
+        const auto body = standardBase64Encode (packed.getData(), packed.getDataSize());
+        const auto head = std::string (zlibPrefix) + std::to_string (raw.getSize()) + ":";
+        auto result = state;
+        if (head.size() + body.size() < (size_t) state.getNumBytesAsUTF8())   // 縮まらなかったら、そのまま
+            result = stringFromAscii ((head + body).c_str(), head.size() + body.size());
+
+        remember (compressed, state, result);
+        remember (decompressed, result, state);
+        return result;
+    }
+
+    void forgetRemembered()
+    {
+        const std::scoped_lock guard (lock);
+        compressed.clear();
+        decompressed.clear();
+    }
+
+    juce::String decompress (const juce::String& stored)
+    {
+        if (! stored.startsWith (zlibPrefix))
+            return stored;   // 縮めていない (前の版のファイル・短いもの)
+        if (auto known = recall (decompressed, stored))
+            return *known;
+
+        // "zlib:元の大きさ:Base64"
+        const auto* text = stored.toRawUTF8() + std::strlen (zlibPrefix);
+        const auto* colon = std::strchr (text, ':');
+        if (colon == nullptr || colon == text || colon - text > 10)
+            return {};
+        for (auto* c = text; c < colon; ++c)
+            if (*c < '0' || *c > '9')
+                return {};
+        const auto size = (size_t) std::stoull (std::string (text, colon));
+        if (size == 0 || size > maxStateBytes)
+            return {};
+
+        std::vector<juce::uint8> packed;
+        if (! standardBase64Decode (colon + 1, std::strlen (colon + 1), packed))
+            return {};
+
+        juce::MemoryInputStream in (packed.data(), packed.size(), false);
+        juce::GZIPDecompressorInputStream unzip (&in, false, juce::GZIPDecompressorInputStream::zlibFormat);
+        juce::MemoryBlock raw;
+        unzip.readIntoMemoryBlock (raw, (juce::ssize_t) size + 1);   // 書いてある大きさ + 1 までしか広げない (多ければ壊れている)
+        if (raw.getSize() != size)
+            return {};   // 壊れている: 状態なし (プラグインはふだんの設定で開く) にする
+
+        auto result = juceBase64Encode (static_cast<const juce::uint8*> (raw.getData()), raw.getSize());
+        remember (decompressed, stored, result);
+        remember (compressed, result, stored);   // 開いて変えずに保存するときは、縮め直さずにこれを書く
+        return result;
+    }
+}
+
 juce::var Session::toVar() const
 {
+    // 今の音色の VST の状態が、プリセットのどれかと同じか (同じなら 2 回書かない。1〜3、なければ 0)
+    int currentStateSlot = 0;
+    if (pluginPath.isNotEmpty() && pluginState.isNotEmpty())
+        for (size_t i = 0; i < toneSlots.size() && currentStateSlot == 0; ++i)
+            if (! toneSlots[i].isEmpty() && toneSlots[i].pluginPath == pluginPath
+                && (toneSlots[i].pluginState.getCharPointer().getAddress() == pluginState.getCharPointer().getAddress()
+                    || toneSlots[i].pluginState == pluginState))
+                currentStateSlot = (int) i + 1;
+
     auto source = sourceType == SourceType::youtube
                     ? makeObject ({ { "type", toString (sourceType) }, { "url", youtubeUrl }, { "length_sec", lengthSeconds } })
                     : makeObject ({ { "type", toString (sourceType) }, { "path", sourcePath }, { "length_sec", lengthSeconds } });
 
-    return makeObject ({
+    auto root = makeObject ({
         { "version",    currentVersion },
         { "session_id", sessionId },
         { "title",      title },
@@ -214,8 +520,8 @@ juce::var Session::toVar() const
                                               : makeObject ({ { "preset_id", slot.tonePresetId }, { "nam_model", slot.namModelPath },
                                                               { "ir", slot.irPath }, { "input_gain_db", slot.inputGainDb },
                                                               { "noise_gate_db", slot.noiseGateDb },
-                                                              { "plugin_path", slot.pluginPath }, { "plugin_state", slot.pluginState },
-                                                              { "name", slot.name } }));
+                                                              { "plugin_path", slot.pluginPath },
+                                                              { "name", slot.name } }));   // 状態は plugin_states
                 return juce::var (slots);
             }() },
         { "tempo",    makeObject ({ { "bpm", bpm }, { "origin", toString (tempoOrigin) },
@@ -245,11 +551,23 @@ juce::var Session::toVar() const
                                     { "input_gain_db", inputGainDb },
                                     { "noise_gate_db", noiseGateDb },
                                     // 設計書 6章の "vst3": プラグインのファイルと状態 (今は1つだけ)
+                                    // 状態は plugin_states。プリセットと同じなら、そのプリセットの番号だけを書く
                                     { "vst3", pluginPath.isEmpty() ? emptyArray()
                                                                    : juce::var (juce::Array<juce::var> {
-                                                                         makeObject ({ { "path", pluginPath },
-                                                                                       { "state", pluginState } }) }) } }) },
+                                                                         currentStateSlot > 0 ? makeObject ({ { "path", pluginPath },
+                                                                                                              { "state_from_preset", currentStateSlot } })
+                                                                                              : makeObject ({ { "path", pluginPath } }) }) } }) },
     });
+
+    // VST の状態 (長い文字列) は、ほかの値を読みやすいように、いちばん最後にまとめる。縮めて書く (PluginStateCodec)
+    auto* states = new juce::DynamicObject();
+    if (pluginPath.isNotEmpty() && pluginState.isNotEmpty() && currentStateSlot == 0)
+        states->setProperty ("current", PluginStateCodec::compress (pluginState));
+    for (size_t i = 0; i < toneSlots.size(); ++i)
+        if (! toneSlots[i].isEmpty() && toneSlots[i].pluginState.isNotEmpty())
+            states->setProperty ("preset" + juce::String ((int) i + 1), PluginStateCodec::compress (toneSlots[i].pluginState));
+    root.getDynamicObject()->setProperty ("plugin_states", juce::var (states));
+    return root;
 }
 
 Session Session::fromVar (const juce::var& value)
@@ -408,7 +726,10 @@ Session Session::fromVar (const juce::var& value)
             t.inputGainDb = getOr<double> (slot["input_gain_db"], 0.0);
             t.noiseGateDb = getOr<double> (slot["noise_gate_db"], -90.0);
             t.pluginPath = getOr<juce::String> (slot["plugin_path"], {});
-            t.pluginState = getOr<juce::String> (slot["plugin_state"], {});
+            // 前の版はプリセットの中に、今の版は最後の plugin_states に (縮めてあれば広げる)
+            t.pluginState = slot.hasProperty ("plugin_state")
+                              ? getOr<juce::String> (slot["plugin_state"], {})
+                              : PluginStateCodec::decompress (getOr<juce::String> (value["plugin_states"][juce::Identifier ("preset" + juce::String (i + 1))], {}));
             t.name = getOr<juce::String> (slot["name"], {}).substring (0, ToneSlot::maxNameLength);
         }
 
@@ -416,7 +737,13 @@ Session Session::fromVar (const juce::var& value)
     {
         const auto& plugin = plugins->getReference (0);
         s.pluginPath = getOr<juce::String> (plugin["path"], {});
-        s.pluginState = getOr<juce::String> (plugin["state"], {});
+        const auto fromPreset = getOr<int> (plugin["state_from_preset"], 0);
+        if (plugin.hasProperty ("state"))
+            s.pluginState = getOr<juce::String> (plugin["state"], {});   // 前の版
+        else if (juce::isPositiveAndBelow (fromPreset - 1, numToneSlots))
+            s.pluginState = s.toneSlots[(size_t) fromPreset - 1].pluginState;   // プリセットと同じ (同じ入れ物を指す)
+        else
+            s.pluginState = PluginStateCodec::decompress (getOr<juce::String> (value["plugin_states"]["current"], {}));
     }
 
     s.limitValues();

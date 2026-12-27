@@ -6,7 +6,18 @@
 #include "Audio/AudioEngine.h"
 #include "AppPaths.h"
 #include "Model/SessionStore.h"
+#include "Model/SafeJson.h"
 #include "Library/SetlistStore.h"
+#include "Library/SessionLibrary.h"
+#include "Theme/ThemeManager.h"
+#include "AppSettings.h"
+#include "UI/MainComponent.h"
+#include "UI/SessionListScreen.h"
+#include "UI/SessionScreen.h"
+#include "UI/Commands.h"
+#include "Library/FreePlayStore.h"
+#include <typeinfo>
+#include "UI/Icons.h"
 #include "Audio/NamTone.h"
 #include "UI/PluginToneCard.h"
 #include "Platform/WindowOwner.h"
@@ -994,14 +1005,428 @@ juce::String DevAudioCheck::runStartupTiming (const juce::String& commandLine)
         lap ("  refresh " + juce::String (round) + ": list again");
     }
 
+    // 速く読む仕組み (SafeJson::parseFile) が、JUCE の JSON::parse と同じ結果になるか (全部のセッションで)
+    {
+        int same = 0, total = 0;
+        for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, juce::String ("*") + SessionStore::fileExtension))
+        {
+            ++total;
+            const auto fast = juce::JSON::toString (SafeJson::parseFile (f), true);
+            const auto slow = juce::JSON::toString (juce::JSON::parse (f.loadFileAsString()), true);
+            // 書くほうも: SafeJson::toString と JSON::toString が同じ文字か
+            const auto parsedFast = SafeJson::parseFile (f);
+            const bool writesSame = SafeJson::toString (parsedFast) == juce::JSON::toString (parsedFast);
+            if (! writesSame)
+                report << "  WRITES DIFFERENT: " << f.getFileName() << "\n";
+            if (fast == slow && writesSame)
+                ++same;
+            else
+                report << "  DIFFERENT: " << f.getFileName() << "\n";
+        }
+        lap ("fast parse == JSON::parse and fast write == JSON::toString: " + juce::String (same) + " / " + juce::String (total));
+    }
+
+    // VST の状態の新しい形 (版 4: 最後にまとめる・同じものは 1 回・縮める) で書き直すと、どれだけ小さくなるか。
+    // 書き直したものを読むと、VST の状態が 1 文字も違わずに戻るか (全部のセッションで。写しの中だけで、ファイルは書かない)
+    {
+        juce::int64 before = 0, after = 0;
+        int sameStates = 0, total = 0;
+        double compressMs = 0, decompressMs = 0;
+        for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, juce::String ("*") + SessionStore::fileExtension))
+        {
+            ++total;
+            before += f.getSize();
+            const auto original = Session::fromVar (SafeJson::parseFile (f));
+            auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto text = SafeJson::toString (original.toVar());
+            compressMs += juce::Time::getMillisecondCounterHiRes() - t0;
+            after += (juce::int64) text.getNumBytesAsUTF8();
+            const auto utf8 = text.toUTF8();
+            PluginStateCodec::forgetRemembered();   // 初めて開くのと同じに
+            t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto back = Session::fromVar (SafeJson::parseBytes (utf8.getAddress(), utf8.sizeInBytes() - 1));
+            decompressMs += juce::Time::getMillisecondCounterHiRes() - t0;
+            bool same = back.pluginState == original.pluginState && back.pluginPath == original.pluginPath;
+            for (size_t i = 0; i < original.toneSlots.size(); ++i)
+                same = same && back.toneSlots[i].pluginState == original.toneSlots[i].pluginState;
+            if (same)
+                ++sameStates;
+            else
+                report << "  STATE CHANGED: " << f.getFileName() << "\n";
+        }
+        lap ("new state format: " + juce::String (before / 1024) + " KB -> " + juce::String (after / 1024) + " KB, states same "
+             + juce::String (sameStates) + " / " + juce::String (total) + " (write " + juce::String (compressMs, 0)
+             + " ms, read " + juce::String (decompressMs, 0) + " ms, all sessions)");
+    }
+
+    // いちばん大きいセッションを開く (読む・中身のハッシュ = 人から受け取ったものかの確かめ)
+    {
+        juce::File largest;
+        for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, juce::String ("*") + SessionStore::fileExtension))
+            if (largest == juce::File() || f.getSize() > largest.getSize())
+                largest = f;
+        if (largest.existsAsFile())
+        {
+            lap ("(largest session: " + juce::String (largest.getSize() / 1024) + " KB)");
+            const auto loaded = store.load (largest.getFileNameWithoutExtension());
+            lap ("  open: load (full JSON) " + juce::String (loaded.has_value() ? "ok" : "FAILED"));
+            store.isFromThisPc (largest.getFileNameWithoutExtension());
+            lap ("  open: isFromThisPc (SHA-256)");
+            SafeJson::parseFile (largest);
+            lap ("  full parse");
+            SafeJson::parseFileForListing (largest);
+            lap ("  listing parse");
+            if (loaded.has_value())
+            {
+                const auto value = loaded->toVar();
+                lap ("  save: Session::toVar");
+                const auto text = SafeJson::toString (value);
+                lap ("  save: SafeJson::toString (" + juce::String (text.getNumBytesAsUTF8() / 1024) + " KB)");
+                SafeJson::toString (loaded->toVar());
+                lap ("  save again (states remembered): toVar + toString");
+                const auto utf8 = text.toUTF8();
+                PluginStateCodec::forgetRemembered();
+                lap ("  (forget remembered states)");
+                Session::fromVar (SafeJson::parseBytes (utf8.getAddress(), utf8.sizeInBytes() - 1));
+                lap ("  open the new format: parse + fromVar");
+                const auto tempFile = folder.getChildFile ("save-test.json");
+                tempFile.replaceWithText (text);
+                lap ("  save: replaceWithText");
+                tempFile.deleteFile();
+            }
+        }
+    }
+
     SetlistStore setlists;
     lap ("SetlistStore constructor");
     const auto all = setlists.list();
     lap ("setlists list (" + juce::String ((int) all.size()) + ")");
 
+    // 3. 画面 (「1e. ウィンドウを作る」の中身)。ウィンドウには出さない。設定は一時ファイル、セッションは上の写し
+    {
+        const juce::TemporaryFile tempSettings (".settings");
+        juce::PropertiesFile::Options options;
+        juce::PropertiesFile properties (tempSettings.getFile(), options);
+        // フリー演奏のタブも開くので、作者の free-play.json には触らない (無いファイル = 新しいフリー演奏)
+        const juce::TemporaryFile tempFreePlay (".json");
+        FreePlayStore::fileOverride() = tempFreePlay.getFile();
+        lap ("(temp settings)");
+        {
+            ThemeManager theme (properties);
+            lap ("ThemeManager (LookAndFeel, fonts)");
+            AppSettings appSettings (properties);
+            SessionLibrary library (store);
+            AudioEngine engine;
+            lap ("AppSettings, SessionLibrary, AudioEngine");
+            // セットリストも写しで (一覧を出すときに書き直すことがあるため、作者のファイルに触らない)
+            const auto setlistCopy = folder.getChildFile ("setlists-copy");
+            setlistCopy.deleteRecursively();
+            AppPaths::documentsFolder().getChildFile ("Setlists").copyDirectoryTo (setlistCopy);
+            SetlistStore setlistStore (setlistCopy);
+            lap ("(copy setlists)");
+            auto main = std::make_unique<MainComponent> (engine, library, setlistStore, theme, appSettings);
+            lap ("MainComponent constructor (list screen, WebViews)");
+            for (int round = 1; round <= 3; ++round)
+            {
+                const auto image = main->createComponentSnapshot (main->getLocalBounds());
+                lap ("  paint list " + juce::String (round) + " (" + juce::String (image.getWidth()) + "x" + juce::String (image.getHeight()) + ")");
+            }
+            // 描くのに時間がかかる部品 (タブごと。CPU で描く絵に。子の中も 3 段まで)
+            const auto profileChildren = [&report] (juce::Component& root, const juce::String& title)
+            {
+                std::vector<std::pair<double, juce::String>> times;
+                std::function<void (juce::Component&, int)> walk = [&] (juce::Component& parent, int depth)
+                {
+                    for (auto* child : parent.getChildren())
+                    {
+                        if (! child->isVisible() || child->getWidth() <= 0 || child->getHeight() <= 0)
+                            continue;
+                        juce::Image image (juce::Image::ARGB, child->getWidth(), child->getHeight(), true, juce::SoftwareImageType());
+                        juce::Graphics g (image);
+                        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                        child->paintEntireComponent (g, false);
+                        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                        times.push_back ({ ms, juce::String::repeatedString ("  ", depth) + typeid (*child).name()
+                                                   + " '" + child->getName() + "' " + child->getBounds().toString() });
+                        if (depth < 2)
+                            walk (*child, depth + 1);
+                    }
+                };
+                walk (root, 0);
+                std::sort (times.begin(), times.end(), [] (const auto& x, const auto& y) { return x.first > y.first; });
+                report << "  -- slowest parts to paint: " << title << "\n";
+                for (size_t i = 0; i < juce::jmin ((size_t) 14, times.size()); ++i)
+                    report << juce::String (times[i].first, 1).paddedLeft (' ', 10) << " ms    " << times[i].second << "\n";
+            };
+            for (auto* child : main->getChildren())
+                if (auto* list = dynamic_cast<SessionListScreen*> (child))
+                {
+                    for (const auto tab : { SessionListScreen::Tab::sessions, SessionListScreen::Tab::setlists, SessionListScreen::Tab::free })
+                    {
+                        list->showTab (tab);
+                        main->createComponentSnapshot (main->getLocalBounds());   // 1 回目 (初めての分) は数えない
+                        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                        main->createComponentSnapshot (main->getLocalBounds());
+                        lap ("  paint whole tab " + juce::String ((int) tab) + ": " + juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 1) + " ms");
+                        profileChildren (*main, "tab " + juce::String ((int) tab));
+                    }
+                    list->showTab (SessionListScreen::Tab::sessions);
+                }
+
+            const auto icon = Icons::renderAppIcon (256, juce::Colours::orange);
+            lap ("app icon 256");
+            const auto icon2 = Icons::renderAppIcon (256, juce::Colours::orange);
+            lap ("app icon 256 (again)");
+            main.reset();
+            lap ("MainComponent destructor");
+        }
+        folder.getChildFile ("setlists-copy").deleteRecursively();
+        FreePlayStore::fileOverride() = juce::File();
+        lap ("ThemeManager destructor");
+    }
+
     copy.deleteRecursively();
     folder.getChildFile ("known-sessions.json").deleteFile();
     folder.getChildFile ("startup-timing.txt").replaceWithText (report);
     return report;
+}
+
+//==============================================================================
+// 作者のセッションを全部 (写しで)、本物の練習画面で開いて動かす (2026-12-27)。
+// 開く → 描く → メトロノーム → 再生 → 進む・戻る → ループ → 止める → 最後へ・頭へ → タブ → チューナー → 保存 → 閉じる。
+// その間ずっと、ギターの入力 (110 Hz のサイン波) を入れてオーディオの処理を動かし (デバイスは開かない。音は出ない)、
+// 出力に NaN・無限大が出ないか、メッセージスレッドが止まった長さ、保存できたかを記録する。最後にフリー演奏も同じように動かす
+namespace
+{
+    class OpenAllSessionsTest final : public juce::Timer
+    {
+    public:
+        OpenAllSessionsTest (juce::File outputFolder, bool resaveInNewFormat, std::function<void()> finished)
+            : folder (std::move (outputFolder)), onFinished (std::move (finished)),
+              properties (tempSettings.getFile(), juce::PropertiesFile::Options()),
+              theme (properties), appSettings (properties)
+        {
+            folder.createDirectory();
+            FreePlayStore::fileOverride() = tempFreePlay.getFile();   // 作者の free-play.json には触らない
+
+            copy = folder.getChildFile ("sessions-copy");
+            copy.deleteRecursively();
+            AppPaths::documentsFolder().getChildFile ("Sessions").copyDirectoryTo (copy);
+            store = std::make_unique<SessionStore> (copy, folder.getChildFile ("known-sessions.json"));
+            // --new-format: 写しを今の版の形 (VST の状態を最後にまとめて縮めた形) で書き直してから開く (新しい形の読み方を通す)
+            if (resaveInNewFormat)
+                for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, juce::String ("*") + SessionStore::fileExtension))
+                    f.replaceWithText (SafeJson::toString (Session::fromVar (SafeJson::parseFile (f)).toVar()));
+            PluginStateCodec::forgetRemembered();   // 開くときは、覚えた結果を使わずに広げる (作者がアプリを起動して開くのと同じ)
+            for (const auto& f : copy.findChildFiles (juce::File::findFiles, false, juce::String ("*") + SessionStore::fileExtension))
+                ids.add (f.getFileNameWithoutExtension());
+            ids.sort (true);
+            ids.add ({});   // 最後はフリー演奏
+
+            engine.setGuitarMonitoring (true);   // 練習画面を出しているときと同じ (MainComponent が入れる)
+            log << "sessions: " << (ids.size() - 1) << (resaveInNewFormat ? " (resaved in the new format)" : "") << " (copied to " << copy.getFullPathName() << ")\n";
+            lastTickMs = juce::Time::getMillisecondCounterHiRes();
+            startTimer (20);
+        }
+
+        ~OpenAllSessionsTest() override
+        {
+            stopTimer();
+            screen.reset();
+            FreePlayStore::fileOverride() = juce::File();
+            copy.deleteRecursively();
+            folder.getChildFile ("known-sessions.json").deleteFile();
+        }
+
+        void timerCallback() override
+        {
+            const auto now = juce::Time::getMillisecondCounterHiRes();
+            maxGapMs = juce::jmax (maxGapMs, now - lastTickMs);   // メッセージスレッドが止まっていた長さ
+            lastTickMs = now;
+
+            if (index >= ids.size())
+            {
+                finish();
+                return;
+            }
+
+            if (screen == nullptr)
+            {
+                open();
+                return;
+            }
+
+            renderAudio();
+            const auto stepStart = juce::Time::getMillisecondCounterHiRes();
+            step (++tick);
+            if (screen != nullptr)
+            {
+                const auto ms = juce::Time::getMillisecondCounterHiRes() - stepStart;
+                if (ms > slowestStepMs)
+                {
+                    slowestStepMs = ms;
+                    slowestStep = tick;
+                }
+                // 止まっていた長さのうち、いちばん長かったものが、どの段の後か
+                if (maxGapMs > stallAtGapMs)
+                {
+                    stallAtGapMs = maxGapMs;
+                    stallAfterStep = tick - 1;
+                }
+            }
+        }
+
+    private:
+        void open()
+        {
+            const auto& id = ids[index];
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            Session session;
+            SessionOpenContext context;
+            if (id.isEmpty())
+            {
+                session = FreePlayStore::load();
+                context = SessionOpenContext::forFreePlay();
+                name = "(free play)";
+            }
+            else
+            {
+                auto loaded = store->load (id);
+                name = id;
+                if (! loaded.has_value())
+                {
+                    log << "LOAD FAILED: " << id << "\n";
+                    ++failures;
+                    ++index;
+                    return;
+                }
+                session = std::move (*loaded);
+                trusted = store->isFromThisPc (session.id);
+            }
+
+            kind = juce::String (session.sourceType == SourceType::youtube ? "youtube" : session.sourceType == SourceType::local ? "local" : "none")
+                 + " / " + session.tonePresetId + " / tabs " + juce::String ((int) session.tabs.size());
+            screen = std::make_unique<SessionScreen> (engine, *store, theme, appSettings, youtube, scoreViewer, session, context);
+            screen->setSize (1280, 800);
+            openMs = juce::Time::getMillisecondCounterHiRes() - start;
+            tick = 0;
+            maxGapMs = 0.0;
+            slowestStepMs = stallAtGapMs = 0.0;
+            slowestStep = stallAfterStep = 0;
+            peak = 0.0f;
+            finite = true;
+        }
+
+        // 1 回 (20 ms) ぶんのオーディオ: 256 サンプル × 4 (48 kHz)
+        void renderAudio()
+        {
+            constexpr double rate = 48000.0;
+            constexpr int block = 256;
+            for (int b = 0; b < 4; ++b)
+            {
+                for (int i = 0; i < block; ++i)
+                    input[(size_t) i] = 0.2f * (float) std::sin (phase += juce::MathConstants<double>::twoPi * 110.0 / rate);
+                output.clear();
+                engine.renderBlockForTest (output.getArrayOfWritePointers(), 2, block, rate, input.data());
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const auto* data = output.getReadPointer (ch);
+                    for (int i = 0; i < block; ++i)
+                    {
+                        if (! std::isfinite (data[i]))
+                            finite = false;
+                        else
+                            peak = juce::jmax (peak, std::abs (data[i]));
+                    }
+                }
+            }
+        }
+
+        void step (int t)
+        {
+            auto& s = *screen;
+            switch (t)
+            {
+                case 10: s.createComponentSnapshot (s.getLocalBounds()); break;   // 描く (VST はここで作り始める)
+                case 15: s.perform (Command::toggleMetronome); break;
+                case 20: s.perform (Command::togglePlay); break;
+                case 60: s.perform (Command::fastForward); break;
+                case 65: s.perform (Command::rewind); break;
+                case 70: s.perform (Command::setLoopStart); break;
+                case 80: s.perform (Command::setLoopEnd); break;
+                case 85: s.perform (Command::toggleLoop); break;
+                case 100: s.perform (Command::togglePlay); break;
+                case 105: s.perform (Command::goToEnd); break;
+                case 108: s.perform (Command::goToStart); break;
+                case 110: s.keyPressed (juce::KeyPress (juce::KeyPress::tabKey, juce::ModifierKeys::shiftModifier, 0)); break;   // 次のタブ
+                case 112: s.createComponentSnapshot (s.getLocalBounds()); break;
+                case 115: s.perform (Command::toggleTuner); break;
+                case 120: s.perform (Command::toggleTuner); break;
+                case 125: s.perform (Command::toggleLoop); s.perform (Command::toggleMetronome); break;
+                case 130: s.perform (Command::save); break;
+                case 140: close(); break;
+                default: break;
+            }
+        }
+
+        void close()
+        {
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            screen.reset();
+            const auto closeMs = juce::Time::getMillisecondCounterHiRes() - start;
+            if (! finite)
+                ++failures;
+
+            log << (finite ? "ok   " : "NaN! ") << name << "\n"
+                << "      " << kind << (ids[index].isNotEmpty() ? (trusted ? " / trusted" : " / NOT trusted") : juce::String())
+                << " / open " << juce::String (openMs, 1) << " ms / close " << juce::String (closeMs, 1)
+                << " ms / longest stall " << juce::String (maxGapMs, 0) << " ms (after step " << stallAfterStep
+                << ") / slowest step " << slowestStep << ": " << juce::String (slowestStepMs, 0)
+                << " ms / output peak " << juce::String (peak, 3) << "\n";
+            ++index;
+        }
+
+        void finish()
+        {
+            // 使い回し用・消す待ちのプラグインが片付くまで待つ (最大 15 秒)
+            if (engine.getNumSparePlugins() + engine.getNumRetired() > 0 && waitTicks++ < 750)
+            {
+                renderAudio();
+                return;
+            }
+            stopTimer();
+            log << "spares left " << engine.getNumSparePlugins() << ", retired left " << engine.getNumRetired() << "\n";
+            log << (failures == 0 ? "finished: all sessions opened, played and closed without NaN" : "finished with " + juce::String (failures) + " failure(s)") << "\n";
+            folder.getChildFile ("open-all-sessions.txt").replaceWithText (log);
+            juce::MessageManager::callAsync (onFinished);
+        }
+
+        juce::File folder, copy;
+        std::function<void()> onFinished;
+        const juce::TemporaryFile tempSettings { ".settings" }, tempFreePlay { ".json" };
+        juce::PropertiesFile properties;
+        ThemeManager theme;
+        AppSettings appSettings;
+        AudioEngine engine;   // デバイスは開かない (音は出さない)
+        YouTubePlayer youtube;
+        ScoreViewer scoreViewer;
+        std::unique_ptr<SessionStore> store;
+        std::unique_ptr<SessionScreen> screen;
+        juce::StringArray ids;
+        int index = 0, tick = 0, failures = 0, waitTicks = 0;
+        juce::String name, kind, log;
+        bool trusted = false, finite = true;
+        double openMs = 0.0, maxGapMs = 0.0, lastTickMs = 0.0, phase = 0.0, slowestStepMs = 0.0, stallAtGapMs = 0.0;
+        int slowestStep = 0, stallAfterStep = 0;
+        float peak = 0.0f;
+        std::array<float, 256> input {};
+        juce::AudioBuffer<float> output { 2, 256 };
+    };
+}
+
+std::unique_ptr<juce::Timer> DevAudioCheck::startOpenAllSessionsTest (const juce::String& commandLine, std::function<void()> onFinished)
+{
+    return std::make_unique<OpenAllSessionsTest> (juce::File (argumentAfter (commandLine, openAllSessionsFlag)),
+                                                  commandLine.contains ("--new-format"), std::move (onFinished));
 }
 #endif

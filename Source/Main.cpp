@@ -66,6 +66,14 @@ public:
             return;
         }
 
+        // 開発用: 作者のセッションを全部 (写しで) 練習画面で開いて動かして終わる (DevAudioCheck.h)
+        if (commandLine.contains (DevAudioCheck::openAllSessionsFlag))
+        {
+            AppLog::setEnabled (false);
+            devTest = DevAudioCheck::startOpenAllSessionsTest (commandLine, [this] { quit(); });
+            return;
+        }
+
         // 開発用: プラグインのスロット (VST の複数プリセット) を確かめて終わる (DevAudioCheck.h)
         if (commandLine.contains (DevAudioCheck::pluginSlotsTestFlag))
         {
@@ -223,7 +231,15 @@ private:
         {
             setUsingNativeTitleBar (true);
             auto* content = new MainComponent (engine, library, setlists, theme, settings);
-            content->onFirstListShown = std::move (onFirstListShown);
+            // アプリのアイコン (タスクバー・Alt+Tab) は、一覧を描いたあとで作る。初めて作るときは 0.2 秒ほどかかり (Debug)、
+            // 前はその間、一覧が出なかった。描いたあとは今までどおり、テーマを変えたら作り直す
+            content->onFirstListShown = [this, firstShown = std::move (onFirstListShown)]
+            {
+                iconReady = true;
+                applyThemeToTitleBar();
+                if (firstShown != nullptr)
+                    firstShown();
+            };
             setContentOwned (content, true);
             setResizable (true, true);
             setResizeLimits (1280, 720, 10000, 10000);   // いちばん小さくて 1280x720 (作者の指示)
@@ -237,6 +253,15 @@ private:
 
             applyThemeToTitleBar();
             TitleBar::hideIconAndTitle (getWindowHandle());
+            // 一覧が描かれないとき (最小化で起動したなど) も、少し後にはアイコンを付ける
+            juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer<MainWindow> (this)]
+            {
+                if (safe != nullptr && ! safe->iconReady)
+                {
+                    safe->iconReady = true;
+                    safe->applyThemeToTitleBar();
+                }
+            });
             themeManager.addChangeListener (this);
         }
 
@@ -271,7 +296,7 @@ private:
         void applyThemeToTitleBar()
         {
             const auto& palette = themeManager.getPalette();
-            if (palette.accent != iconAccent)
+            if (iconReady && palette.accent != iconAccent)
             {
                 iconAccent = palette.accent;
                 setIcon (Icons::renderAppIcon (256, iconAccent));
@@ -285,6 +310,7 @@ private:
 
         ThemeManager& themeManager;
         juce::Colour iconAccent;   // 今のアイコンの色 (同じ色なら作り直さない)
+        bool iconReady = false;    // 一覧を描いたか (それまではアイコンを作らない)
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };

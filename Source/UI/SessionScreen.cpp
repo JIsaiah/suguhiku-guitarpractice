@@ -2019,6 +2019,7 @@ void SessionScreen::markSaved()
     for (size_t i = 0; i < session.toneSlots.size(); ++i)
         savedPluginStates[i + 1] = session.toneSlots[i].pluginState;
     knownDifferentStates.fill ({});
+    dirtyCheckCountdown = 0;   // 右上の未保存の印を、次のタイマーですぐ消す
 }
 
 void SessionScreen::recordPracticeIfLongEnough()
@@ -4788,14 +4789,24 @@ void SessionScreen::timerCallback()
         if (now - freeSaveCheckedAtMs >= 1000.0)
         {
             freeSaveCheckedAtMs = now;
-            saveFreePlayIfChanged();
+            saveFreePlayIfChanged (true);
             hidePracticeOnlyComponents();
         }
     }
 
-    const auto dirty = isDirty();
-    saveButton.setMarked (dirty);   // 未保存の変更があると、右上に印
-    saveButton.setTooltip (dirty ? "保存 (Ctrl+S)。保存していない変更があります"_jp : "保存 (Ctrl+S)"_jp);
+    // 未保存の変更があると、右上に印。isDirty はセッションを毎回 JSON の文字にして比べるので、
+    // 30 Hz ごとでなく 4 回に 1 回 (約 0.13 秒ごと) にする。保存したときはすぐ見直す (markSaved)
+    if (--dirtyCheckCountdown <= 0)
+    {
+        dirtyCheckCountdown = 4;
+        const auto dirty = isDirty();
+        if (dirty != shownDirty)
+        {
+            shownDirty = dirty;
+            saveButton.setMarked (dirty);
+            saveButton.setTooltip (dirty ? "保存 (Ctrl+S)。保存していない変更があります"_jp : "保存 (Ctrl+S)"_jp);
+        }
+    }
 
     // キー操作 (Space・←→) を受け取れるようにしておく。
     // ダイアログを閉じたあとなどで、アプリのウィンドウにはフォーカスがあるのに、どの部品も持っていないときに取り戻す。
@@ -5741,9 +5752,26 @@ void SessionScreen::openFreePluginView()
         pluginCard.requestOpen (PluginToneCard::Place::main);   // まだ読み込み中なら、できたときに開く
 }
 
-void SessionScreen::saveFreePlayIfChanged()
+void SessionScreen::saveFreePlayIfChanged (bool waitUntilSettled)
 {
-    if (! isFreePlay() || ! isDirty())
+    if (! isFreePlay())
+        return;
+
+    // スライダーや VST のつまみを動かしている間は書かない。1 秒前に見たときと同じ (動かし終えた) なら保存する。
+    // 前は動かしている間も 1 秒ごとに、VST の状態を取り出して (重いプラグインでは数十 ms) ファイルに書いていた
+    if (waitUntilSettled)
+    {
+        auto now = snapshotWithoutPluginStates();
+        if (auto* tone = engine.getPluginTone())
+            now << tone->getParameterFingerprint();
+        if (now != freeLastSeenSettings)
+        {
+            freeLastSeenSettings = now;
+            return;
+        }
+    }
+
+    if (! isDirty())
         return;
 
     capturePluginState();   // VST の音色・つまみも残す

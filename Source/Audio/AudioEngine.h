@@ -151,11 +151,14 @@ public:
     bool isPluginToneLoading (int slot) const noexcept;
     bool isPluginToneLoading() const noexcept  { return isPluginToneLoading (getActivePluginSlot()); }
    #if JUCE_DEBUG
-    // 開発用 (--metronome-check): オーディオデバイスを開かずに、オーディオの処理を1ブロック分だけ動かす
-    void renderBlockForTest (float* const* outputs, int numOutputs, int numSamples, double sampleRate)
+    // 開発用 (--metronome-check・--open-all-sessions): オーディオデバイスを開かずに、オーディオの処理を1ブロック分だけ動かす。
+    // guitarInput を渡すと、ギターの入力として音色 (NAM・VST) にも通す
+    void renderBlockForTest (float* const* outputs, int numOutputs, int numSamples, double sampleRate,
+                             const float* guitarInput = nullptr)
     {
         deviceSampleRate.store (sampleRate);
-        audioDeviceIOCallbackWithContext (nullptr, 0, outputs, numOutputs, numSamples, {});
+        const float* const inputs[] { guitarInput };
+        audioDeviceIOCallbackWithContext (inputs, guitarInput != nullptr ? 1 : 0, outputs, numOutputs, numSamples, {});
     }
    #endif
     int getNumSparePlugins() const noexcept { return (int) sparePlugins.size(); }   // 確認用: 使い回せるように取ってあるプラグイン

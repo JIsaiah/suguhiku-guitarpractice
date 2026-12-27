@@ -1,4 +1,5 @@
 #include "SessionStore.h"
+#include <future>
 #include "../Text.h"
 #include "../AppPaths.h"
 #include "../Library/SessionFormat.h"
@@ -25,7 +26,11 @@ SessionStore::SessionStore (const juce::File& dir, const juce::File& trustRecord
 
 bool SessionStore::isFromThisPc (const juce::String& id) const
 {
-    return trust.isKnown (fileFor (id));
+    const auto file = fileFor (id);
+    if (lastLoaded.path.isNotEmpty() && lastLoaded.path == file.getFullPathName()
+        && lastLoaded.modified == file.getLastModificationTime() && lastLoaded.size == file.getSize())
+        return trust.isKnownHash (file, lastLoaded.hash);   // 開くときに読んだ中身で確かめる (読み直さない)
+    return trust.isKnown (file);
 }
 
 void SessionStore::trustSession (const juce::String& id)
@@ -102,7 +107,8 @@ juce::var SessionStore::parseForListing (const juce::File& file) const
         it != parsedFiles.end() && it->second.modified == modified && it->second.size == size)
         return it->second.parsed;
 
-    auto parsed = SafeJson::parseFile (file);
+    // 一覧に要らない長い文字列 (プラグインの状態) は飛ばして読む。覚えておく中身も小さくなる
+    auto parsed = SafeJson::parseFileForListing (file);
     parsedFiles[file.getFullPathName()] = { modified, size, parsed };
     return parsed;
 }
@@ -110,13 +116,37 @@ juce::var SessionStore::parseForListing (const juce::File& file) const
 std::optional<Session> SessionStore::load (const juce::String& id)
 {
     const auto file = fileFor (id);
-    if (! file.existsAsFile())
+    if (! file.existsAsFile() || file.getSize() > SafeJson::maxFileBytes)
         return std::nullopt;
 
-    auto parsed = SafeJson::parseFile (file);
+    // ファイルは 1 回だけ読む。中身のハッシュ (この PC のものかの確かめ。isFromThisPc) は、JSON を読む間に別のスレッドで計算する。
+    // 前は読む (0.34 秒) とハッシュのための読み直し (0.24 秒) を順にしていた (5 MB のセッション、Debug)
+    const auto modifiedBefore = file.getLastModificationTime();
+    juce::MemoryBlock data;
+    if (! file.loadFileAsData (data))
+        return std::nullopt;
+
+    juce::String hash;
+    juce::var parsed;
+    {
+        std::future<juce::String> hashing;
+        try
+        {
+            hashing = std::async (std::launch::async, [&data] { return SessionTrust::hashOf (data); });
+        }
+        catch (const std::system_error&)
+        {
+            // スレッドを作れなかったら、ここで計算する
+        }
+        parsed = SafeJson::parseBytes (data.getData(), data.getSize());
+        hash = hashing.valid() ? hashing.get() : SessionTrust::hashOf (data);
+    }
     if (parsed.getDynamicObject() == nullptr)
         return std::nullopt;
 
+    // 読んだバイトのハッシュを覚えておく (このあとすぐの isFromThisPc で読み直さない)。
+    // ensureSessionId などでこのクラスが書き直したら、forgetParsed で忘れる
+    lastLoaded = { file.getFullPathName(), hash, modifiedBefore, (juce::int64) data.getSize() };
     ensureSessionId (file, parsed);
 
     auto session = Session::fromVar (parsed);
@@ -144,7 +174,7 @@ bool SessionStore::saveImpl (Session& session, bool markTrusted)
     const auto oldId = session.id;
     const auto newId = readableIdFor (session, oldId);
     forgetParsed (fileFor (newId));
-    if (! fileFor (newId).replaceWithText (juce::JSON::toString (session.toVar())))
+    if (! fileFor (newId).replaceWithText (SafeJson::toString (session.toVar())))
         return false;
 
     if (oldId.isNotEmpty() && oldId != newId)
@@ -244,7 +274,7 @@ void SessionStore::renameToReadableNames()
             object->setProperty ("created", session.created.toISO8601 (true));
 
         const auto target = fileFor (newId);
-        if (rewriteKeepingTrust (file, target, juce::JSON::toString (parsed)))
+        if (rewriteKeepingTrust (file, target, SafeJson::toString (parsed)))
         {
             target.setLastModificationTime (modified);   // 一覧の並び (更新日時の新しい順) を変えない
             if (target != file)
@@ -332,7 +362,7 @@ void SessionStore::assignMissingSessionIds()
             {
                 object->setProperty ("session_id", juce::Uuid().toString());
                 const auto modified = files[i].getLastModificationTime();
-                if (rewriteKeepingTrust (files[i], files[i], juce::JSON::toString (parsed)))
+                if (rewriteKeepingTrust (files[i], files[i], SafeJson::toString (parsed)))
                     files[i].setLastModificationTime (modified);
             }
         }
@@ -355,7 +385,7 @@ juce::String SessionStore::ensureSessionId (const juce::File& file, juce::var& p
 
         // 一覧は更新日時の新しい順に並ぶ。ID を付けただけで順番が変わらないよう、更新日時を戻す
         const auto modified = file.getLastModificationTime();
-        if (rewriteKeepingTrust (file, file, juce::JSON::toString (parsed)))
+        if (rewriteKeepingTrust (file, file, SafeJson::toString (parsed)))
             file.setLastModificationTime (modified);
     }
 

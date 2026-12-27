@@ -4,6 +4,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include "SafeJson.h"
+#include "../Platform/FastHash.h"
 
 // 「この PC で書いたセッションか」を覚える (セキュリティ。SessionRisk.h)
 //
@@ -23,6 +24,13 @@ public:
     {
         const auto it = hashes.find (keyOf (sessionFile));
         return it != hashes.end() && sessionFile.existsAsFile() && it->second == hashOf (sessionFile);
+    }
+
+    // 中身のハッシュが分かっているとき (読んだバイトから計算したもの。SessionStore::load)。ファイルは読み直さない
+    bool isKnownHash (const juce::File& sessionFile, const juce::String& hash) const
+    {
+        const auto it = hashes.find (keyOf (sessionFile));
+        return it != hashes.end() && hash.isNotEmpty() && it->second == hash;
     }
 
     // 今のファイルの中身を「この PC のもの」として記録する
@@ -52,7 +60,12 @@ public:
         juce::MemoryBlock data;
         if (! f.loadFileAsData (data))
             return {};
-        return juce::SHA256 (data.getData(), data.getSize()).toHexString();
+        return hashOf (data);
+    }
+
+    static juce::String hashOf (const juce::MemoryBlock& data)
+    {
+        return FastHash::sha256Hex (data.getData(), data.getSize());   // Windows の機能で速く (JUCE の SHA256 と同じ値)
     }
 
 private:

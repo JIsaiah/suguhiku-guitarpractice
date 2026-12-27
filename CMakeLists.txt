@@ -109,6 +109,7 @@ target_sources(GuitarPractice PRIVATE
     Source/UI/ToneDetailPanel.cpp
     Source/Model/Session.cpp
     Source/Model/SessionStore.cpp
+    Source/Platform/FastHash.cpp
     Source/Library/SessionLibrary.cpp
     Source/Library/Setlist.cpp
     Source/Library/SetlistStore.cpp
@@ -250,9 +251,11 @@ target_sources(GuitarPracticeTests PRIVATE
     Tests/SessionTrustTests.cpp
     Tests/SessionRiskTests.cpp
     Tests/RobustnessTests.cpp
+    Tests/FastJsonTests.cpp
     Source/Web/GpScoreEdit.cpp
     Source/Model/Session.cpp
     Source/Model/SessionStore.cpp
+    Source/Platform/FastHash.cpp
     Source/Library/SessionLibrary.cpp
     Source/Library/Setlist.cpp
     Source/Library/SetlistStore.cpp

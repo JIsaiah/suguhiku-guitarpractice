@@ -34,9 +34,18 @@ struct ToneSlot
 };
 
 // 1曲分の練習状態。保存・復元の単位 (設計書 6章)
+// VST の状態 (長い文字列) を縮めて書く・広げて読む。縮めたものは "zlib:元の大きさ:Base64"。
+// 縮めていないもの (前の版のファイル) は、そのまま読む
+namespace PluginStateCodec
+{
+    juce::String compress (const juce::String& state);
+    juce::String decompress (const juce::String& stored);   // 壊れていれば空
+    void forgetRemembered();   // 覚えた結果を消す (開発用の測定で、初めて開くときの時間を測るため)
+}
+
 struct Session
 {
-    static constexpr int currentVersion = 3;   // 3: session_id を追加 (setlist-mode.md 3.1)
+    static constexpr int currentVersion = 4;   // 3: session_id を追加 (setlist-mode.md 3.1)。4: VST の状態を最後の plugin_states に縮めて書く
 
     juce::String id;         // 保存ファイル名。未保存なら空
     juce::String sessionId;  // ファイルの中に持つ ID (UUID)。セットリストはこれで曲を指す。ファイルを移動・改名しても変わらない

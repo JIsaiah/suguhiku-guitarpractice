@@ -44,5 +44,11 @@ namespace DevAudioCheck
     constexpr const char* startupTimingFlag = "--startup-timing";
     juce::String runStartupTiming (const juce::String& commandLine);
     std::unique_ptr<juce::Timer> startSourceLoadTest (const juce::String& commandLine, std::function<void()> onFinished);
+
+    // 作者のセッションを全部 (一時フォルダの写しで)、本物の練習画面で開いて、再生・ループ・タブ・保存などを動かしてから閉じる。
+    // ギターの入力を入れてオーディオの処理も動かし、NaN・止まった長さを記録する。最後にフリー演奏も (作者のファイルには触れない)
+    //   suguhiku.exe --open-all-sessions <出力フォルダ>   -> open-all-sessions.txt
+    constexpr const char* openAllSessionsFlag = "--open-all-sessions";
+    std::unique_ptr<juce::Timer> startOpenAllSessionsTest (const juce::String& commandLine, std::function<void()> onFinished);
 }
 #endif

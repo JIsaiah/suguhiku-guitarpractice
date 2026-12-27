@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include "../Model/Session.h"
+#include "../Model/SafeJson.h"
 
 // フリー演奏 (一覧の「フリー演奏」のタブ) の音色・プリセット・ミキサー・メトロノームの設定 (作者の指示 2026-12-27)。
 // 一覧に出るセッションとは別に、アプリの設定と同じフォルダ (%APPDATA%\GuitarPractice) の free-play.json に入れる。
@@ -26,14 +27,11 @@ namespace FreePlayStore
     // 無い・読めないときは、新しいフリー演奏 (クリーン・メトロノームは 120)
     inline Session load()
     {
-        constexpr juce::int64 maxBytes = 64 * 1024 * 1024;   // VST の状態が入るので大きめ。それより大きいものは読まない
-        const auto f = file();
-        if (f.existsAsFile() && f.getSize() <= maxBytes)
-        {
-            const auto parsed = juce::JSON::parse (f.loadFileAsString());
-            if (parsed.isObject())
-                return Session::fromVar (parsed);
-        }
+        // 大きすぎる・入れ子が深すぎる (落ちる)・JSON でないものは読まない (SafeJson.h)。
+        // isObject() は配列でも true になるので、オブジェクトかを見る
+        const auto parsed = SafeJson::parseFile (file());
+        if (parsed.getDynamicObject() != nullptr)
+            return Session::fromVar (parsed);
 
         Session session;
         session.title = juce::String::fromUTF8 ("フリー演奏");
@@ -45,6 +43,6 @@ namespace FreePlayStore
     {
         const auto f = file();
         return f.getParentDirectory().createDirectory().wasOk()
-            && f.replaceWithText (juce::JSON::toString (session.toVar()));
+            && f.replaceWithText (SafeJson::toString (session.toVar()));   // VST の状態が入っても速く (SafeJson.h)
     }
 }

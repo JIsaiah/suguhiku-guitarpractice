@@ -420,6 +420,8 @@ private:
     bool pluginScrollPending = false;  // 次に並べたとき、TONE3000 のカードの全体が見えるところまでスクロールする
     bool relayoutPending = false;      // 並べ直しを次のメッセージで行う予定がある
     int pluginStateCheckCountdown = 0;
+    int dirtyCheckCountdown = 0;          // 未保存の印を見直すまでの回数 (timerCallback)
+    std::optional<bool> shownDirty;       // 右上の印に出している「未保存」(まだ出していなければ空)
 
     // 右のパネルのうち、音源のカードより下 (音色・TONE3000・ミキサー・テンポ) はスクロールする
     // (TONE3000 の画面が入ると、縦に収まらないため。動画 (WebView) はスクロールさせない)
@@ -484,12 +486,14 @@ private:
     juce::Rectangle<int> freeMainArea;                            // 左の大きな枠
     bool freeBigMetronome = false;
     double freeSaveCheckedAtMs = 0.0;
+    juce::String freeLastSeenSettings;                            // 1 秒前に見た設定 (動かしている間は保存しないため)
     void setUpFreePlay();
     void layoutFreeMetronomeCard (juce::Rectangle<int> card, int labelWidth, int labelIndent, int rowHeight);
     void hidePracticeOnlyComponents();                            // フリー演奏で使わない部品を隠す
     void toggleFreeBigMetronome();
     void openFreePluginView();                                    // VST の画面を左の大きな枠に出す
-    void saveFreePlayIfChanged();                                 // 変わっていれば free-play.json に保存する
+    // 変わっていれば free-play.json に保存する。waitUntilSettled: 1 秒前と同じ (動かし終えた) ときだけ保存する
+    void saveFreePlayIfChanged (bool waitUntilSettled = false);
     void paintFreeMain (juce::Graphics& g);                       // 左の大きな枠 (プラグインの画面・大きなメトロノームが無いとき)   // ドットをクリックすると、画面の真ん中に大きく出す
 
     // メトロノームの開始位置 (動画モード)。「ここから開始」で今の位置にする。右クリックで解除

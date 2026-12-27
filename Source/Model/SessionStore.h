@@ -87,9 +87,15 @@ private:
     // 一覧のために読んだファイルの中身を覚えておく (一覧を出すたびに、全部のファイルを読み直さないように)。
     // ファイルの更新日時と大きさが同じなら、前に読んだものを使う。このクラスが書き換えたときは、必ず忘れる
     // (ID を付けたときなどは、書き換えたあとに更新日時を元に戻すので、日時だけでは変わったことが分からないため)。
-    // 返すものは読むだけに使う (書き換えると、覚えているものも変わってしまう)
+    // 返すものは読むだけに使う (書き換えると、覚えているものも変わってしまう)。
+    // 長い文字列 (プラグインの状態など) は "" になっている (SafeJson::parseFileForListing)。開くときは load を使う
     juce::var parseForListing (const juce::File& file) const;
-    void forgetParsed (const juce::File& file) const { parsedFiles.erase (file.getFullPathName()); }
+    void forgetParsed (const juce::File& file) const
+    {
+        parsedFiles.erase (file.getFullPathName());
+        if (lastLoaded.path == file.getFullPathName())
+            lastLoaded = {};
+    }
     struct ParsedFile
     {
         juce::Time modified;
@@ -97,6 +103,16 @@ private:
         juce::var parsed;
     };
     mutable std::map<juce::String, ParsedFile> parsedFiles;
+
+    // いちばん最後に load で読んだファイルと、そのバイトのハッシュ (isFromThisPc で読み直さないため)
+    // ファイルの更新日時・大きさが読んだときと違えば使わない (アプリの外で書き換えられたかもしれないので、読み直す)
+    struct LoadedHash
+    {
+        juce::String path, hash;
+        juce::Time modified;
+        juce::int64 size = 0;
+    };
+    mutable LoadedHash lastLoaded;
 
     juce::File directory;
     SessionTrust trust;
