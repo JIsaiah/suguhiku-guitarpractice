@@ -187,6 +187,8 @@ juce_add_binary_data(GuitarPracticeData
         "svg icons/mute-svgrepo-com.svg"
         "svg icons/sound-svgrepo-com.svg"
         "svg icons/wifi-disconnected-svgrepo-com.svg"
+        "svg icons/metronome-svgrepo-com.svg"
+        "svg icons/metronome-sync.svg"
         "svg icons/app-logo-1.svg")
 
 target_compile_definitions(GuitarPractice PRIVATE

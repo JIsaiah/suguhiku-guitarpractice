@@ -30,11 +30,18 @@ public:
 protected:
     virtual juce::Rectangle<int> getBox() const = 0;   // 真ん中の箱 (この部品の座標)
     virtual void layoutBox (juce::Rectangle<int> box) = 0;
+    // 今描いている箱 (開く動きの途中は、getBox より少し下)。描くときはこちらを使う
+    juce::Rectangle<int> getShownBox() const { return getBox().translated (0, juce::roundToInt (openSlide)); }
 
 private:
     struct ParentWatcher;
     std::unique_ptr<ParentWatcher> parentWatcher;   // ウィンドウの大きさが変わったら、いっぱいに合わせる
     bool counted = false;
+
+    // 開くときの動き: 160ms で、全体が透明から見えるように、箱が 8px 下から上がってくる (2026-12-27)
+    std::unique_ptr<juce::VBlankAttachment> openAnimation;
+    double openStartMs = 0.0;
+    float openSlide = 0.0f;                              // 箱を下にずらしている量 (px)
 };
 
 //==============================================================================

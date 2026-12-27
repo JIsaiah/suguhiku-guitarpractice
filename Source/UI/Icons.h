@@ -35,6 +35,9 @@ namespace Icons
     inline constexpr const char* muted        = "mute-svgrepo-com.svg";         // ミュート中 (斜線のスピーカー)
     inline constexpr const char* sound        = "sound-svgrepo-com.svg";        // 音が出ている (スピーカー)
     inline constexpr const char* offline      = "wifi-disconnected-svgrepo-com.svg";   // インターネットにつながっていない
+    // メトロノーム (作者が置いた SVG 2026-12-27)。「曲に合わせる」はメトロノームとリンクを組み合わせたもの
+    inline constexpr const char* metronome     = "metronome-svgrepo-com.svg";       // 単体 (メトロノームだけ)
+    inline constexpr const char* metronomeSync = "metronome-sync.svg";              // 曲に合わせる
 
     // area の中に、縦横比を保って真ん中に描く。見つからないファイルなら何も描かない
     void draw (juce::Graphics& g, const char* fileName, juce::Rectangle<float> area, juce::Colour colour);

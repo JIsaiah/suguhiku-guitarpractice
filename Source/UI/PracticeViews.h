@@ -20,7 +20,7 @@ public:
         auto bounds = getLocalBounds().toFloat().reduced (1.0f);
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (bounds, 6.0f);
-        g.setColour (findColour (ThemeColourIds::border));
+        g.setColour (findColour (ThemeColourIds::cardBorder));
         g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
         g.setColour (findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
@@ -94,7 +94,7 @@ public:
         auto bounds = getLocalBounds();
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (bounds.toFloat(), (float) DesignTokens::Radius::md);
-        g.setColour (findColour (ThemeColourIds::border));
+        g.setColour (findColour (ThemeColourIds::cardBorder));
         g.drawRoundedRectangle (bounds.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
         if (audioMode)
@@ -780,10 +780,11 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto box = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (box, 6.0f, 1.0f);
+        g.setColour (findColour (juce::TextButton::buttonColourId));   // 枠線でなく、ボタンと同じ塗りで 1 つのまとまりに見せる (2026-12-27)
+        g.fillRoundedRectangle (box, (float) DesignTokens::Radius::sm);
 
         const auto lineHeight = box.getHeight() * 0.45f;
+        g.setColour (findColour (ThemeColourIds::border));   // 間の短い縦線
         for (const auto x : { downButton.getRight(), upButton.getX() })
             g.fillRect (juce::Rectangle<float> ((float) x - 0.5f, box.getCentreY() - lineHeight / 2.0f, 1.0f, lineHeight));
     }
@@ -852,7 +853,7 @@ public:
         {
             g.setColour (findColour (ThemeColourIds::panel));
             g.fillRoundedRectangle (card.toFloat(), (float) DesignTokens::Radius::md);
-            g.setColour (findColour (ThemeColourIds::border));
+            g.setColour (findColour (ThemeColourIds::cardBorder));
             g.drawRoundedRectangle (card.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
         }
 
@@ -902,7 +903,7 @@ public:
         const auto card = getLocalBounds().withSizeKeepingCentre (152, 152).toFloat();   // 正方形 (作者の指示)
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (card, 10.0f);
-        g.setColour (findColour (ThemeColourIds::border));
+        g.setColour (findColour (ThemeColourIds::cardBorder));
         g.drawRoundedRectangle (card.reduced (0.5f), 10.0f, 1.0f);
 
         const auto centre = card.getCentre().translated (0.0f, -14.0f);
@@ -1111,11 +1112,13 @@ public:
     explicit SectionHeading (const juce::String& text = {})
     {
         setText (text, juce::dontSendNotification);
-        setFont (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold));
+        // カードの題は、補助の色の小さな字でなく、ふつうの文字の色の label の太字 (デザイン仕様 3 章。2026-12-27)。
+        // 題がはっきりすると、枠線が無くてもカードのまとまりが分かる
+        setFont (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold));
         setBorderSize ({ 0, 2, 0, 2 });
     }
 
-    void lookAndFeelChanged() override { setColour (textColourId, findColour (ThemeColourIds::textMuted)); }
+    void lookAndFeelChanged() override { setColour (textColourId, findColour (juce::Label::textColourId)); }
     void parentHierarchyChanged() override { lookAndFeelChanged(); }
 };
 

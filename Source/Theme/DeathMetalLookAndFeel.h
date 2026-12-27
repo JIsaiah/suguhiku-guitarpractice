@@ -60,6 +60,25 @@ public:
         g.fillRoundedRectangle (row.toFloat().reduced (4.0f, 1.5f), 6.0f);
     }
 
+    // マウスを乗せたときの塗りの濃さ (0〜1)。target に向かって 120ms で動き、途中なら描き直しを頼む
+    static float animateHover (juce::Component& component, bool target);
+
+    // カード (面) を描く: 面の色で塗り、カードの枠の色 (ふだんは透明) があれば枠も描く
+    static void paintCard (juce::Graphics& g, juce::Rectangle<float> bounds, float radius, const juce::Component& from)
+    {
+        g.setColour (from.findColour (ThemeColourIds::panel));
+        g.fillRoundedRectangle (bounds, radius);
+        paintCardBorder (g, bounds, radius, from);
+    }
+    static void paintCardBorder (juce::Graphics& g, juce::Rectangle<float> bounds, float radius, const juce::Component& from)
+    {
+        const auto border = from.findColour (ThemeColourIds::cardBorder);
+        if (border.isTransparent())
+            return;
+        g.setColour (border);
+        g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
+    }
+
     // Font が覚えている書体を捨てた写し (テーマを切り替えたあと、新しい書体で描かせるため)
     static juce::Font withoutCachedTypeface (const juce::Font& font);
 

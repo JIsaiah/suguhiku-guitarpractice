@@ -277,7 +277,7 @@ void ToneDetailPanel::paint (juce::Graphics& g)
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::lg);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::lg, 1.0f);
 
     g.setColour (findColour (juce::Label::textColourId));

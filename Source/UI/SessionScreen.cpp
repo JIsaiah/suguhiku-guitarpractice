@@ -43,7 +43,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
                               SessionOpenContext context, PlaybackSettingsResolver resolver)
     : engine (e), store (s), theme (t), youtube (yt), scoreViewer (sv), settings (appSettings),
       session (std::move (sessionToOpen)), openContext (std::move (context)), settingsResolver (std::move (resolver)),
-      tapButton (t), metronomeButton (t)
+      tapButton (t)
 {
     // 音源の音量は 100% まで (作者の指示。YouTube はプレイヤーの音量が 100 までなので、全部の音源で揃える)。
     // 前に 100% より大きく保存したセッションは、ここで 100% にする (開いただけで「未保存」にならないよう、控えを取る前に)
@@ -546,10 +546,15 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     //==== 下部 ====
     playButton.setIconScale (0.5f);
     playButton.setTooltip ("再生・停止 (Space キー)。続けて2回押すと、待たずにすぐ始めます"_jp);
-    metronomeButton.setFixedText (FixedTextId::Metronome, "曲に合わせる"_jp);
-    metronomeButton.setTooltip ("オンにすると、再生中に曲の拍に合わせて鳴ります"_jp);
-    metronomeSoloButton.setButtonText ("単体"_jp);
-    metronomeSoloButton.setTooltip ("曲を再生せずに、メトロノームだけを鳴らします。「曲に合わせる」とは別のボタンです。再生を始めると止まります"_jp);
+    // メトロノームの 2 つのボタン: 文字でなくアイコン。枠のある普通のボタンの形 (ループのボタンと同じ)
+    for (auto* button : { &metronomeButton, &metronomeSoloButton })
+    {
+        button->setFrameless (false);
+        button->setIconSize (22.0f);
+        button->setIconZoom (1.3f);   // SVG の絵が枠の 6 割ほどしかないので、ループのアイコンと見た目の大きさをそろえる
+    }
+    metronomeButton.setTooltip ("曲のテンポに合わせる (オンにすると、再生中に曲の拍に合わせて鳴ります)"_jp);
+    metronomeSoloButton.setTooltip ("メトロノームだけ (曲を再生せずに鳴らします。再生を始めると止まります)"_jp);
     loopStartButton.setButtonText ("A");
     loopEndButton.setButtonText ("B");
     loopStartButton.setTooltip ("今の位置にいちばん近い小節の頭を、くり返しの始まり (A) にします"_jp);
@@ -4910,23 +4915,24 @@ void SessionScreen::paint (juce::Graphics& g)
     {
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (card.toFloat(), (float) DesignTokens::Radius::md);
-        g.setColour (findColour (ThemeColourIds::border));
+        g.setColour (findColour (ThemeColourIds::cardBorder));   // ふだんは透明 (枠なし。面の色の違いで区切る。2026-12-27)
         g.drawRoundedRectangle (card.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
     }
 
     // 再生バーの面 (タブ譜の下の帯)
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (timelinePanel.toFloat(), (float) DesignTokens::Radius::md);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (timelinePanel.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 下の再生操作の帯と、グループの区切り線
     const auto bottom = bottomBarArea.toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (bottom, 10.0f);
-    g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (bottom.reduced (0.5f), 10.0f, 1.0f);
+    g.setColour (findColour (ThemeColourIds::cardBorder));
+    g.drawRoundedRectangle (bottom.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
+    g.setColour (findColour (ThemeColourIds::border));
     for (const auto& line : bottomDividers)   // グループの区切り (縦) と、2段のときの段の間 (横)
         g.fillRect (line);
 }
@@ -5670,6 +5676,7 @@ void SessionScreen::setUpFreePlay()
         c->setWantsKeyboardFocus (false);
         sideContent.addAndMakeVisible (c);
     }
+    metronomeSoloButton.setIcon (nullptr);   // フリー演奏では「ON」の文字のボタン
     metronomeSoloButton.setButtonText ("ON");
     metronomeSoloButton.setTooltip ("メトロノームを鳴らす・止める"_jp);
 
@@ -5788,7 +5795,7 @@ void SessionScreen::paintFreeMain (juce::Graphics& g)
     const auto box = freeMainArea.toFloat().reduced (0.5f);
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (box, (float) DesignTokens::Radius::md);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (box, (float) DesignTokens::Radius::md, 1.0f);
 
     if (freeBigMetronome || pluginCard.isMainOpen())

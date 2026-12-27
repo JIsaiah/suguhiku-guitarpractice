@@ -32,6 +32,7 @@ TEXT_PAIRS = [
     ("textMuted", "background", 4.5, ""),
     ("textMuted", "surface", 4.5, ""),
     ("onAccent", "accent", 4.5, "アクセントの塗りの上の文字"),
+    ("text", "control", 4.5, "ボタンの文字"),
 ]
 # 大きな文字・塗りにだけ使う組み合わせ (3:1 で足りる。WCAG の大きな文字の基準)
 LARGE_PAIRS = [

@@ -126,7 +126,7 @@ void TunerPanel::paint (juce::Graphics& g)
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (panel);
     g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::lg);
-    g.setColour (border);
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::lg, 1.0f);
 
     auto area = getLocalBounds().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg);

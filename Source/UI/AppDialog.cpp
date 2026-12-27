@@ -79,6 +79,28 @@ void AppOverlay::showOver (juce::Component* near, juce::ModalComponentManager::C
     window->addAndMakeVisible (this);
     setBounds (window->getLocalBounds());
     toFront (false);
+
+    // 開くときの動き (ぱっと出さない)。画面の書き換えに合わせて進める
+    constexpr double openDurationMs = 160.0;
+    constexpr float slideDistance = 8.0f;
+    openStartMs = juce::Time::getMillisecondCounterHiRes();
+    openSlide = slideDistance;
+    setAlpha (0.0f);
+    openAnimation = std::make_unique<juce::VBlankAttachment> (this, [this]
+    {
+        const auto t = (float) juce::jlimit (0.0, 1.0, (juce::Time::getMillisecondCounterHiRes() - openStartMs) / openDurationMs);
+        const auto eased = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);   // 速く始まり、ゆっくり止まる
+        setAlpha (eased);
+        openSlide = slideDistance * (1.0f - eased);
+        resized();
+        repaint();
+        if (t >= 1.0f)
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AppOverlay> (this)]
+            {
+                if (safe != nullptr)
+                    safe->openAnimation.reset();   // 動きの中で自分を消さないよう、次のメッセージで止める
+            });
+    });
     parentWatcher = std::make_unique<ParentWatcher> (*this, *window);
 
     if (! counted)
@@ -95,16 +117,16 @@ void AppOverlay::showOver (juce::Component* near, juce::ModalComponentManager::C
 void AppOverlay::paint (juce::Graphics& g)
 {
     AppLookAndFeel::fillScrim (g);
-    const auto box = getBox().toFloat();
+    const auto box = getShownBox().toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (box, 10.0f);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (box.reduced (0.5f), 10.0f, 1.0f);
 }
 
 void AppOverlay::resized()
 {
-    layoutBox (getBox());
+    layoutBox (getShownBox());
 }
 
 //==============================================================================
@@ -253,7 +275,7 @@ void AppDialog::paint (juce::Graphics& g)
 {
     AppOverlay::paint (g);
 
-    auto area = getBox().reduced (padding);
+    auto area = getShownBox().reduced (padding);
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText (titleText, area.removeFromTop (28), juce::Justification::centredLeft, true);
@@ -401,13 +423,14 @@ void AppPanelOverlay::mouseDown (const juce::MouseEvent& e)
 void AppPanelOverlay::paint (juce::Graphics& g)
 {
     AppOverlay::paint (g);
-    auto bar = getBox().removeFromTop (titleHeight).reduced (12, 0);
+    auto bar = getShownBox().removeFromTop (titleHeight).reduced (12, 0);
     bar.removeFromLeft (BackButton::size + 4);   // 戻る矢印の右に題
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::subtitle, juce::Font::bold)));
     g.drawText (titleText, bar, juce::Justification::centredLeft, true);
     g.setColour (findColour (ThemeColourIds::border));
-    g.fillRect (getBox().getX() + 1, getBox().getY() + titleHeight - 1, getBox().getWidth() - 2, 1);
+    const auto shown = getShownBox();
+    g.fillRect (shown.getX() + 1, shown.getY() + titleHeight - 1, shown.getWidth() - 2, 1);
 }
 
 juce::Rectangle<int> AppPanelOverlay::getBox() const

@@ -167,7 +167,7 @@ void SessionFolderList::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::md);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (bounds.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 見出し (一覧の列の見出しと同じ高さ・文字)

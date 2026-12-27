@@ -16,8 +16,10 @@ namespace ThemeColourIds
         textMuted        = 0x7a00005,  // 補助の文字
         accent           = 0x7a00006,  // アクセント (琥珀色)
         onAccent         = 0x7a00007,  // アクセントの塗りの上の文字
-        border           = 0x7a00008,  // 枠線
-        good             = 0x7a00009   // 合っている (チューナー)
+        border           = 0x7a00008,  // 枠線 (入力欄・浮かぶメニュー)
+        good             = 0x7a00009,  // 合っている (チューナー)
+        cardBorder       = 0x7a0000a,  // カードの枠 (ふだんは透明 = 枠なし。面の色の違いで区切る)
+        controlBorder    = 0x7a0000b   // ボタンの枠 (ふだんは透明。デスメタルモードだけ赤い枠)
     };
 }
 
@@ -26,6 +28,7 @@ struct Palette
 {
     juce::Colour background, panel, button, buttonDown, text, textMuted, accent, onAccent, border, sliderThumb;
     juce::Colour listSelection, timelineProgress, logoText, good;
+    juce::Colour cardBorder, controlBorder;   // 透明なら枠を描かない (2026-12-27 枠線を減らした)
 
     // コントラスト比 (WCAG)。アクセントの上の文字色を選ぶのに使う
     static float contrast (juce::Colour a, juce::Colour b)
@@ -56,13 +59,15 @@ struct Palette
         Palette p;
         p.background       = t.background;
         p.panel            = t.surface;
-        p.button           = t.surface;
+        p.button           = t.control;   // ボタンは枠なしで、面より少し違う塗り
         p.buttonDown       = t.accent;
         p.text             = t.text;
         p.textMuted        = t.textMuted;
         p.accent           = t.accent;
         p.onAccent         = t.onAccent;
         p.border           = t.border;
+        p.cardBorder       = t.cardBorder;
+        p.controlBorder    = juce::Colours::transparentBlack;
         p.sliderThumb      = t.accent;
         p.listSelection    = t.accent.withAlpha (0.22f);
         p.timelineProgress = t.accent.withAlpha (0.7f);
@@ -111,6 +116,8 @@ struct Palette
         p.accent           = juce::Colour (0xff8b0000);
         p.onAccent         = juce::Colour (0xffe0e0e0);
         p.border           = juce::Colour (0xff3a0000);
+        p.cardBorder       = p.border;      // デスメタルモードは前の見た目 (赤い枠) のまま
+        p.controlBorder    = p.border;
         p.sliderThumb      = juce::Colour (0xff8b0000);
         p.listSelection    = p.accent.withAlpha (0.45f);
         p.timelineProgress = p.accent;

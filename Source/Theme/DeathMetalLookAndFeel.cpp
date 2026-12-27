@@ -61,6 +61,8 @@ void AppLookAndFeel::applyPalette (const Palette& p)
     setColour (ThemeColourIds::onAccent, p.onAccent);
     setColour (ThemeColourIds::border, p.border);
     setColour (ThemeColourIds::good, p.good);
+    setColour (ThemeColourIds::cardBorder, p.cardBorder);
+    setColour (ThemeColourIds::controlBorder, p.controlBorder);
 }
 
 //==============================================================================
@@ -145,19 +147,54 @@ void AppLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& butt
     if (button.getProperties()["frameless"])
         return;
 
+    // マウスを乗せたときの塗りは、ぱっと変えずに 120ms かけて変える (押したときはすぐ)
+    const auto hover = animateHover (button, highlighted && button.isEnabled());
+
     if (! button.isEnabled())
         fill = fill.withMultipliedAlpha (0.5f);
     else if (down)
-        fill = fill.contrasting (0.12f);
-    else if (highlighted)
-        fill = fill.contrasting (0.06f);
+        fill = fill.contrasting (0.14f);
+    else
+        fill = fill.contrasting (0.07f * hover);
 
     g.setColour (fill);
     g.fillRoundedRectangle (bounds, cornerRadius);
 
+    // 枠は描かない (面の色の違いで見せる。デザイン仕様 6 章。2026-12-27)。
+    // 例外: 選んでいる (オンの) ボタンはアクセントの枠、デスメタルモードは前と同じ赤い枠 (controlBorder)
     const bool on = button.getToggleState();
-    g.setColour (on ? findColour (ThemeColourIds::accent) : findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (bounds, cornerRadius, highlighted && ! on ? 1.5f : 1.0f);
+    const auto frame = on ? findColour (ThemeColourIds::accent) : findColour (ThemeColourIds::controlBorder);
+    if (! frame.isTransparent())
+    {
+        g.setColour (frame);
+        g.drawRoundedRectangle (bounds, cornerRadius, 1.0f);
+    }
+}
+
+float AppLookAndFeel::animateHover (juce::Component& component, bool target)
+{
+    // 部品ごとの「今どれだけ乗っているか」(0〜1) と、最後に描いた時刻を、部品の properties に覚えておく
+    constexpr double durationMs = 120.0;
+    auto& props = component.getProperties();
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    auto value = (double) props.getWithDefault ("hoverAmount", target ? 1.0 : 0.0);
+    const auto last = (double) props.getWithDefault ("hoverAt", now);
+    // 前に描いたのが昔 (止まっていた) でも、1 回で進むのは 1 コマ分まで (ぱっと変わらないように)
+    const auto step = juce::jlimit (0.0, 33.0, now - last) / durationMs;
+    value = target ? juce::jmin (1.0, value + step) : juce::jmax (0.0, value - step);
+    props.set ("hoverAmount", value);
+    props.set ("hoverAt", now);
+
+    // まだ途中なら、次の画面の書き換えでもう一度描く
+    if (value != (target ? 1.0 : 0.0))
+        juce::Timer::callAfterDelay (15, [safe = juce::Component::SafePointer<juce::Component> (&component)]
+        {
+            if (safe != nullptr)
+                safe->repaint();
+        });
+
+    // ゆっくり始まり、ゆっくり終わる
+    return (float) (value * value * (3.0 - 2.0 * value));
 }
 
 // ボタンの文字。「textRightInset」の印があるボタンは、右をその分だけ空けた中で真ん中に描く

@@ -918,7 +918,7 @@ void SessionListScreen::paint (juce::Graphics& g)
         g.setColour (sessionsTab.findColour (juce::TextButton::buttonOnColourId));
         g.fillRoundedRectangle (pill, barRadius);
 
-        g.setColour (border);
+        g.setColour (findColour (ThemeColourIds::cardBorder));   // 帯の枠 (ふだんは描かない。面の色で見せる)
         g.drawRoundedRectangle (bar.reduced (0.5f), barRadius, 1.0f);
     }
 
@@ -929,7 +929,7 @@ void SessionListScreen::paint (juce::Graphics& g)
     const auto panel = listPanel.toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (panel, (float) DesignTokens::Radius::md);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (panel.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 列の見出し (行と同じ位置に)。並び替えられる列は「↓↑」、今の並びの列は向き (↓ 新しい・大きい順、↑ 古い・A から) を色で

@@ -469,8 +469,9 @@ private:
     IconButton toStartButton { Icons::toStart }, rewindButton { Icons::backward }, playButton { Icons::play }, forwardButton { Icons::forward };
     IconButton toEndButton { Icons::toEnd };   // 音源の最後 (終了位置があればそこ) へ (作者の指示)
     WheelSlider speedSlider;
-    FixedTextButton metronomeButton;
-    juce::TextButton metronomeSoloButton;
+    // メトロノームの 2 つのボタンはアイコン (作者の指示 2026-12-27): 曲に合わせる = メトロノーム + リンク、単体 = メトロノーム
+    IconButton metronomeButton { Icons::metronomeSync };
+    IconButton metronomeSoloButton { Icons::metronome };
     MetronomeDots metronomeDots;   // 拍子の数だけのドットで、今の拍を見せる
     std::unique_ptr<MetronomeBigWindow> bigMetronome;
 

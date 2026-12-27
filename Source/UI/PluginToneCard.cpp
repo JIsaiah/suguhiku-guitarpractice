@@ -96,7 +96,7 @@ public:
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (bounds, 10.0f);
-        g.setColour (findColour (ThemeColourIds::border));
+        g.setColour (findColour (ThemeColourIds::cardBorder));
         g.drawRoundedRectangle (bounds, 10.0f, 1.0f);
     }
 

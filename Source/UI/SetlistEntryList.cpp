@@ -88,10 +88,10 @@ void SetlistEntryList::paint (juce::Graphics& g)
         {
             const auto button = playButtonArea (i).toFloat();
             const bool hot = i == hoverRow && hoverOnPlay && ! dragging;
-            g.setColour (findColour (juce::TextButton::buttonColourId));
-            g.fillRoundedRectangle (button, 6.0f);
-            g.setColour (hot ? accent : findColour (ThemeColourIds::border));
-            g.drawRoundedRectangle (button.reduced (0.5f), 6.0f, hot ? 1.5f : 1.0f);
+            // ほかのボタンと同じく枠なし。マウスを乗せたら塗りを少し変える (2026-12-27)
+            const auto fill = findColour (juce::TextButton::buttonColourId);
+            g.setColour (hot ? fill.contrasting (0.07f) : fill);
+            g.fillRoundedRectangle (button, (float) DesignTokens::Radius::sm);
             g.setColour (findColour (juce::TextButton::textColourOffId));
             g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label, juce::Font::bold)));
             g.drawText ("▶ ここから再生"_jp, button, juce::Justification::centred);

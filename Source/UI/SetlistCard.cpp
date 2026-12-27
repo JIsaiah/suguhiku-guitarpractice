@@ -162,7 +162,7 @@ void SetlistCard::paint (juce::Graphics& g)
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (findColour (ThemeColourIds::panel));
     g.fillRoundedRectangle (bounds, 10.0f);
-    g.setColour (findColour (ThemeColourIds::border));
+    g.setColour (findColour (ThemeColourIds::cardBorder));
     g.drawRoundedRectangle (bounds, 10.0f, 1.0f);
 
     auto header = getLocalBounds().removeFromTop (headerHeight).reduced (16, 0);
@@ -395,7 +395,7 @@ namespace
             const auto box = getBox().toFloat();
             g.setColour (findColour (ThemeColourIds::panel));
             g.fillRoundedRectangle (box, 10.0f);
-            g.setColour (findColour (ThemeColourIds::border));
+            g.setColour (findColour (ThemeColourIds::cardBorder));
             g.drawRoundedRectangle (box.reduced (0.5f), 10.0f, 1.0f);
         }
 

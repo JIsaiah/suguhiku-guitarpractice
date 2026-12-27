@@ -18,6 +18,8 @@ namespace DesignTokens
         juce::Colour accent;
         juce::Colour onAccent;
         juce::Colour border;
+        juce::Colour control;
+        juce::Colour cardBorder;
         juce::Colour shadowColour;
         int shadowOffsetY, shadowBlur;
     };
@@ -30,6 +32,8 @@ namespace DesignTokens
         juce::Colour (0xffb45309),  // accent
         juce::Colour (0xfff8fafc),  // onAccent
         juce::Colour (0xffd3dae2),  // border
+        juce::Colour (0xffe3e8ee),  // control
+        juce::Colour (0x00000000),  // cardBorder
         juce::Colour (0x241e2630),
         2,
         8 };
@@ -42,6 +46,8 @@ namespace DesignTokens
         juce::Colour (0xfff0a43a),  // accent
         juce::Colour (0xff121315),  // onAccent
         juce::Colour (0xff2b2d31),  // border
+        juce::Colour (0xff26282c),  // control
+        juce::Colour (0x00000000),  // cardBorder
         juce::Colour (0x800a0b0c),
         2,
         10 };
@@ -54,6 +60,8 @@ namespace DesignTokens
         juce::Colour (0xff808080),  // accent
         juce::Colour (0xff000000),  // onAccent
         juce::Colour (0xff1a1a1a),  // border
+        juce::Colour (0xff141414),  // control
+        juce::Colour (0xff1a1a1a),  // cardBorder
         juce::Colour (0x00000000),
         0,
         0 };
