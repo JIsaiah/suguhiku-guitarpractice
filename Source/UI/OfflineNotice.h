@@ -26,10 +26,10 @@ public:
         if (highlighted || down)
         {
             g.setColour (findColour (ThemeColourIds::listSelection));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 4.0f);
+            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), (float) DesignTokens::Radius::sm);
         }
         g.setColour (findColour (highlighted || down ? juce::Label::textColourId : ThemeColourIds::textMuted));
-        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (9.0f, 9.0f);
+        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (8.0f, 8.0f);
         g.drawLine ({ r.getTopLeft(), r.getBottomRight() }, 1.5f);
         g.drawLine ({ r.getTopRight(), r.getBottomLeft() }, 1.5f);
     }
@@ -71,12 +71,12 @@ public:
     {
         const auto box = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (box, 8.0f);
+        g.fillRoundedRectangle (box, (float) DesignTokens::Radius::md);
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (box, 8.0f, 1.0f);
+        g.drawRoundedRectangle (box, (float) DesignTokens::Radius::md, 1.0f);
 
-        auto r = getLocalBounds().reduced (14, 10).withTrimmedRight (closeButton.getWidth());
-        Icons::draw (g, Icons::offline, r.removeFromLeft (22).toFloat().withSizeKeepingCentre (20.0f, 20.0f),
+        auto r = getLocalBounds().reduced (DesignTokens::Space::md, DesignTokens::Space::sm).withTrimmedRight (closeButton.getWidth());
+        Icons::draw (g, Icons::offline, r.removeFromLeft (DesignTokens::Size::controlSmall).toFloat().withSizeKeepingCentre (20.0f, 20.0f),
                      findColour (ThemeColourIds::textMuted));
         r.removeFromLeft (12);
 
@@ -85,7 +85,7 @@ public:
         g.drawText ("インターネットにつながっていません"_jp, r.removeFromTop (r.getHeight() / 2), juce::Justification::bottomLeft, true);
         g.setColour (findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption)));
-        g.drawText ("YouTube の音源は、つながると読み込みます"_jp, r.withTrimmedTop (3), juce::Justification::topLeft, true);
+        g.drawText ("YouTube の音源は、つながると読み込みます"_jp, r.withTrimmedTop (DesignTokens::Space::xs), juce::Justification::topLeft, true);
     }
 
     void resized() override

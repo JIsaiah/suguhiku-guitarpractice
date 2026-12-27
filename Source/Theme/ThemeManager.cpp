@@ -189,6 +189,8 @@ void ThemeManager::apply()
     }
 
     AppLookAndFeel::textScale = textScale;
+    AppLookAndFeel::uiFontMetrics = isDeathMetal() ? std::nullopt
+                                                   : std::optional<AppLookAndFeel::UiFontMetrics> (NormalLookAndFeel::uiMetrics);
 
     juce::LookAndFeel& lookAndFeel = isDeathMetal() ? static_cast<juce::LookAndFeel&> (*deathMetalLookAndFeel)
                                                     : normalLookAndFeel;

@@ -125,21 +125,21 @@ void TunerPanel::paint (juce::Graphics& g)
     // ---- カード ----
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (panel);
-    g.fillRoundedRectangle (bounds, 12.0f);
+    g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::lg);
     g.setColour (border);
-    g.drawRoundedRectangle (bounds, 12.0f, 1.0f);
+    g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::lg, 1.0f);
 
-    auto area = getLocalBounds().reduced (24, 18);
-    area.removeFromTop (22);      // 左上の閉じるボタンの分 (「チューナー」の文字は出さない。作者の指示)
+    auto area = getLocalBounds().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg);
+    area.removeFromTop (DesignTokens::Size::controlSmall);      // 左上の閉じるボタンの分 (「チューナー」の文字は出さない。作者の指示)
 
     // ---- 音名と、低い／高いの矢印 ----
     auto noteRow = area.removeFromTop (92);
-    auto flatArea = noteRow.removeFromLeft (110);
-    auto sharpArea = noteRow.removeFromRight (110);
+    auto flatArea = noteRow.removeFromLeft (112);
+    auto sharpArea = noteRow.removeFromRight (112);
 
     const auto drawArrow = [&] (juce::Rectangle<int> r, bool pointsRight, bool on, const juce::String& label)
     {
-        auto tri = r.withSizeKeepingCentre (26, 30).toFloat().translated (0.0f, -8.0f);
+        auto tri = r.withSizeKeepingCentre (24, 28).toFloat().translated (0.0f, -8.0f);
         juce::Path p;
         if (pointsRight) p.addTriangle (tri.getTopLeft(), tri.getBottomLeft(), { tri.getRight(), tri.getCentreY() });
         else             p.addTriangle (tri.getTopRight(), tri.getBottomRight(), { tri.getX(), tri.getCentreY() });
@@ -147,7 +147,7 @@ void TunerPanel::paint (juce::Graphics& g)
         g.fillPath (p);
         g.setColour (on ? text : muted);
         g.setFont (font (DesignTokens::FontSize::caption));
-        g.drawText (label, r.withTop (juce::roundToInt (tri.getBottom()) + 4).withHeight (18), juce::Justification::centredTop);
+        g.drawText (label, r.withTop (juce::roundToInt (tri.getBottom()) + DesignTokens::Space::xs).withHeight (20), juce::Justification::centredTop);
     };
     // 低いときは右向き (上げる)、高いときは左向き (下げる) の矢印が点く
     drawArrow (flatArea, true, flat, "低い (締める)"_jp);
@@ -170,7 +170,7 @@ void TunerPanel::paint (juce::Graphics& g)
     }
 
     // ---- 左右のゲージ ----
-    area.removeFromTop (10);
+    area.removeFromTop (DesignTokens::Space::md);
     auto gauge = area.removeFromTop (44);
     const int count = segmentsPerSide * 2 + 1;
     const auto gap = 4.0f;
@@ -203,7 +203,7 @@ void TunerPanel::paint (juce::Graphics& g)
 
     // ---- 数値 ----
     area.removeFromTop (8);
-    auto info = area.removeFromTop (22);
+    auto info = area.removeFromTop (DesignTokens::Size::controlSmall);
     g.setFont (font (DesignTokens::FontSize::label));
     g.setColour (muted);
     g.drawText ("-50", info, juce::Justification::centredLeft);

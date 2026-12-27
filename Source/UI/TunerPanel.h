@@ -20,7 +20,7 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
 
-    static constexpr int preferredWidth = 480, preferredHeight = 250;   // 下の「閉じる」をやめた分だけ低く
+    static constexpr int preferredWidth = 480, preferredHeight = 256;   // 下の「閉じる」をやめた分だけ低く。2026-12-27: 余白をデザイン仕様にそろえて +6
 
    #if JUCE_DEBUG
     // 開発用 (DevSnapshots): ギターを鳴らさずに、音が入ったときの表示を確かめる

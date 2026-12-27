@@ -1,5 +1,6 @@
 #include "SessionSetupScreen.h"
 #include "AppDialog.h"
+#include "../Theme/DeathMetalLookAndFeel.h"
 #include "../Model/YouTubeUrl.h"
 #include "../Text.h"
 
@@ -36,6 +37,7 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     tuningEditor.onTextChange = [this] { session.tuning = tuningEditor.getText().trim(); };
     for (auto* editor : { &titleEditor, &artistEditor, &tuningEditor })
     {
+        editor->setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));   // 決めないと JUCE の既定 (小さい) になる
         editor->setJustification (juce::Justification::centredLeft);   // 文字を高さの真ん中に (ほかの入力画面と同じ)
         editor->onEscapeKey = [this] { if (onCancel != nullptr) onCancel(); };   // Esc で閉じる (入力欄がキーを受け取るため)
         editor->onReturnKey = [this] { if (startButton.isEnabled()) startButton.triggerClick(); };   // Enter で始める

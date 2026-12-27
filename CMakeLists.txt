@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GuitarPractice VERSION 1.1.3 LANGUAGES C CXX)
+project(GuitarPractice VERSION 1.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -137,13 +137,15 @@ target_sources(GuitarPractice PRIVATE
     Source/Theme/Dev/MetalLogoTuner.cpp)
 
 # 実行ファイルに埋め込むファイル
-#   フォント (OFL)            → BinaryData::DelaGothicOneRegular_ttf
+#   フォント (OFL)            → BinaryData::DelaGothicOneRegular_ttf (デスメタルモード)、IBMPlexSansJPRegular_ttf・IBMPlexSansJPBold_ttf (ふだんの文字)
 #   YouTube のプレイヤーのページ → BinaryData::youtubeplayer_html
 #   デザイントークンの CSS      → BinaryData::tokens_css (design/generate_tokens.py で作る)
 #   タブ譜の表示 (alphaTab, MPL-2.0 / Bravura フォント, OFL) → BinaryData::scoreview_html, alphaTab_min_js, Bravura_woff2 ...
 juce_add_binary_data(GuitarPracticeData
     SOURCES
         Resources/Fonts/DelaGothicOne-Regular.ttf
+        Resources/Fonts/IBMPlexSansJP-Regular.ttf
+        Resources/Fonts/IBMPlexSansJP-Bold.ttf
         Resources/Web/youtube-player.html
         Resources/Web/score-view.html
         Resources/Web/alphatab/alphaTab.min.js

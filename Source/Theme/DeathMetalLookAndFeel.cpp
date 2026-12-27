@@ -1,8 +1,9 @@
 #include "DeathMetalLookAndFeel.h"
+#include <BinaryData.h>
 
 namespace
 {
-    constexpr float cornerRadius = 6.0f;
+    constexpr float cornerRadius = (float) DesignTokens::Radius::sm;   // ボタン・入力欄などの部品の角 (デザイン仕様 4 章)
 
     juce::Font scaledFont (float height, int style = juce::Font::plain)
     {
@@ -80,7 +81,7 @@ juce::Font AppLookAndFeel::getLabelFont (juce::Label& label)
         return juce::Font (scaled (numericFont (height, style)));
     }
 
-    return font.withHeight (font.getHeight() * textScale);
+    return withUiMetrics (font.withHeight (font.getHeight() * textScale));
 }
 
 juce::Font AppLookAndFeel::withoutCachedTypeface (const juce::Font& font)
@@ -308,8 +309,16 @@ void AppLookAndFeel::drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert,
 
 //==============================================================================
 NormalLookAndFeel::NormalLookAndFeel()
+    : uiTypeface (juce::Typeface::createSystemTypefaceFor (BinaryData::IBMPlexSansJPRegular_ttf,
+                                                           (size_t) BinaryData::IBMPlexSansJPRegular_ttfSize)),
+      uiBoldTypeface (juce::Typeface::createSystemTypefaceFor (BinaryData::IBMPlexSansJPBold_ttf,
+                                                               (size_t) BinaryData::IBMPlexSansJPBold_ttfSize))
 {
-    setDefaultSansSerifTypefaceName (DesignTokens::Font::ui);
+    // 埋め込んだ書体を読むと、Windows (DirectWrite) にその名前 ("IBM Plex Sans JP") で登録される。
+    // 書体そのものを返すのでなく、既定のフォントの「名前」にする: 名前と太さで探すので、太字のときは Bold の書体が選ばれる。
+    // 数字用の Segoe UI など、名前を指定した文字はそのまま。
+    // 読めなかったときは、Windows に入っている Meiryo UI で描く
+    setDefaultSansSerifTypefaceName (uiTypeface != nullptr ? uiTypeface->getName() : juce::String ("Meiryo UI"));
     applyPalette (Palette::fromTokens (DesignTokens::dark));
 }
 

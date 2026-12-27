@@ -21,7 +21,7 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
 
-    static constexpr int preferredWidth = 640, preferredHeight = 510;   // ノイズゲートの行の分、470 から高くした
+    static constexpr int preferredWidth = 640, preferredHeight = 520;   // ノイズゲートの行の分、470 から高くした。2026-12-27: 余白をデザイン仕様にそろえて +10
 
 private:
     void onFrame (double nowMs);

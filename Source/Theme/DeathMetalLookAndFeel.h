@@ -11,7 +11,34 @@ class AppLookAndFeel : public juce::LookAndFeel_V4
 public:
     // 文字の大きさの倍率 (設定画面で変える)。すべての LookAndFeel で共通
     static inline float textScale = 1.0f;
-    static juce::FontOptions scaled (juce::FontOptions font) { return font.withHeight (font.getHeight() * textScale); }
+    static juce::FontOptions scaled (juce::FontOptions font) { return withUiMetrics (font.withHeight (font.getHeight() * textScale)); }
+
+    // ふつうの文字 (書体名を指定していない文字) の「高さ → 字の大きさ」の変え方。
+    // JUCE の高さは「上の伸び + 下の伸び」で、IBM Plex Sans JP はこれが字の大きさ (em) の 1.5 倍もあるので、
+    // そのままだと高さ 16 の字が 10.7px にしかならない (Web の 16px より 3 割以上小さい)。
+    // 上の伸び・下の伸びを em の割合で上書きし、高さ = em の 1.2 倍にする (CSS の ascent-override と同じ)。
+    // 通常モードで ThemeManager が入れ、デスメタルモードでは空にする (Dela Gothic One には効かせない)
+    struct UiFontMetrics { float ascent, descent; };
+    static inline std::optional<UiFontMetrics> uiFontMetrics;
+    static bool isDefaultFontName (const juce::String& name)
+    {
+        return name.isEmpty() || name == juce::Font::getDefaultSansSerifFontName();
+    }
+    static juce::FontOptions withUiMetrics (juce::FontOptions font)
+    {
+        if (! uiFontMetrics.has_value() || ! isDefaultFontName (font.getName()) || font.getTypeface() != nullptr)
+            return font;
+        return font.withAscentOverride (uiFontMetrics->ascent).withDescentOverride (uiFontMetrics->descent);
+    }
+    static juce::Font withUiMetrics (juce::Font font)
+    {
+        if (uiFontMetrics.has_value() && isDefaultFontName (font.getTypefaceName()))
+        {
+            font.setAscentOverride (uiFontMetrics->ascent);
+            font.setDescentOverride (uiFontMetrics->descent);
+        }
+        return font;
+    }
 
     // 数字だけの表示 (再生時間・ms・セント) の文字。Segoe UI は数字の幅がそろっているので、値が変わっても横に揺れない。
     // 倍率は掛けない (自分で描くときは scaled() で包む。ラベルは getLabelFont が掛ける)
@@ -82,11 +109,23 @@ public:
                         int thumbStart, int thumbSize, bool isMouseOver, bool isMouseDown) override;
 };
 
-// 通常モードの LookAndFeel。デザイントークンのテーマ (ライト／ダーク) の色で描く。文字は「Meiryo UI」(DesignTokens::Font::ui)
+// 通常モードの LookAndFeel。デザイントークンのテーマ (ライト／ダーク) の色で描く。文字は埋め込んだ IBM Plex Sans JP (読めなければ Meiryo UI)
 class NormalLookAndFeel final : public AppLookAndFeel
 {
 public:
     NormalLookAndFeel();
+
+    // 高さ = em の何倍か。1.38 倍 (さわらびゴシックのまま) は小さすぎ、1.0 倍 (CSS と同じ) は大きすぎた (作者の指示 2026-12-27)
+    static constexpr float uiHeightPerEm = 1.2f;
+    // 上・下の伸び (em の割合)。書体の値 (hhea 1060 / 440) は下が深すぎて、真ん中に置いた字が上に寄る。
+    // 漢字・かなの箱 (ベースラインの 0.12 下 〜 0.88 上) の真ん中が、高さの真ん中に来るように分ける:
+    // 上 - 下 = 0.76、上 + 下 = 1.2
+    static constexpr AppLookAndFeel::UiFontMetrics uiMetrics { (uiHeightPerEm + 0.76f) * 0.5f,
+                                                               (uiHeightPerEm - 0.76f) * 0.5f };
+
+private:
+    // 埋め込んだ IBM Plex Sans JP の Regular と Bold (作者の指示 2026-12-27)。持っている間だけ、Windows にその名前で登録されている
+    juce::Typeface::Ptr uiTypeface, uiBoldTypeface;
 };
 
 // デスメタルモードの LookAndFeel (death-metal-mode.md 4.2)

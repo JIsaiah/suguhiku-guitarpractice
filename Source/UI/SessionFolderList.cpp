@@ -38,10 +38,10 @@ juce::Font SessionFolderList::nameFont (bool special) const
 // 名前を書く場所 (件数・フォルダの形の右)
 juce::Rectangle<int> SessionFolderList::nameArea (const SessionFolders::Item& item, int width, int height) const
 {
-    auto area = juce::Rectangle<int> (0, 0, width, height).reduced (10, 0);
+    auto area = juce::Rectangle<int> (0, 0, width, height).reduced (DesignTokens::Space::md, 0);
     area.removeFromRight (36);   // 件数
     if (item.kind == SessionFolders::Item::Kind::named)
-        area.removeFromLeft (18 + 6);   // フォルダの形
+        area.removeFromLeft (16 + DesignTokens::Space::sm);   // フォルダの形 (描くほうと同じ幅)
     return area;
 }
 
@@ -84,7 +84,7 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
         AppLookAndFeel::fillListHighlight (g, { 0, 0, width, height }, list.findColour (ThemeColourIds::listSelection));
 
     const auto textColour = list.findColour (juce::ListBox::textColourId);
-    auto area = juce::Rectangle<int> (0, 0, width, height).reduced (10, 0);
+    auto area = juce::Rectangle<int> (0, 0, width, height).reduced (DesignTokens::Space::md, 0);
 
     g.setColour (textColour.withAlpha (0.6f));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
@@ -97,7 +97,7 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
     if (! special)
     {
         // フォルダの形 (つまみのある四角)
-        auto icon = area.removeFromLeft (18).withSizeKeepingCentre (16, 12).toFloat();
+        auto icon = area.removeFromLeft (16).withSizeKeepingCentre (16, 12).toFloat();
         juce::Path folder;
         folder.startNewSubPath (icon.getX(), icon.getBottom());
         folder.lineTo (icon.getX(), icon.getY());
@@ -108,7 +108,7 @@ void SessionFolderList::paintListBoxItem (int row, juce::Graphics& g, int width,
         folder.closeSubPath();
         g.setColour (list.findColour (ThemeColourIds::accent).withAlpha (0.85f));
         g.strokePath (folder, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));   // 塗らずに線だけ (作者の指示)
-        area.removeFromLeft (6);
+        area.removeFromLeft (DesignTokens::Space::sm);   // 形 (16) + すき間 (8) = 24。名前の位置は前と同じ
         g.setColour (textColour);
     }
 
@@ -166,14 +166,14 @@ void SessionFolderList::paint (juce::Graphics& g)
     // 枠 (一覧の枠と同じ見た目)
     const auto bounds = getLocalBounds().toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
-    g.fillRoundedRectangle (bounds, 8.0f);
+    g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::md);
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 見出し (一覧の列の見出しと同じ高さ・文字)
     g.setColour (findColour (ThemeColourIds::textMuted));
     g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::caption, juce::Font::bold)));
-    g.drawText ("フォルダー"_jp, getHeadingArea().withTrimmedLeft (10), juce::Justification::centredLeft);
+    g.drawText ("フォルダー"_jp, getHeadingArea().withTrimmedLeft (DesignTokens::Space::md), juce::Justification::centredLeft);
 }
 
 juce::Rectangle<int> SessionFolderList::getHeadingArea() const

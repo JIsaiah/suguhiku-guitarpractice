@@ -17,9 +17,9 @@ void SettingsPanel::Swatch::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (colour);
-    g.fillRoundedRectangle (r, 4.0f);
+    g.fillRoundedRectangle (r, (float) DesignTokens::Radius::sm);
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.drawRoundedRectangle (r, (float) DesignTokens::Radius::sm, 1.0f);
 }
 
 SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDeviceManager& deviceManager)
@@ -155,7 +155,7 @@ SettingsPanel::SettingsPanel (AppSettings& s, ThemeManager& t, juce::AudioDevice
     theme.addChangeListener (this);
     settings.addChangeListener (this);
 
-    setSize (600, 1194 + 70);
+    setSize (600, 1194 + 70 + 48);   // 2026-12-27: 余白をデザイン仕様にそろえて 48 高くなった分 (オーディオの欄を狭めないように)
 }
 
 SettingsPanel::~SettingsPanel()
@@ -335,12 +335,13 @@ void SettingsPanel::paint (juce::Graphics& g)
     // 区切り線
     g.setColour (findColour (ThemeColourIds::border));
     for (auto y : sectionLines)
-        g.fillRect (20, y, getWidth() - 40, 1);
+        g.fillRect (DesignTokens::Space::xl, y, getWidth() - 2 * DesignTokens::Space::xl, 1);
 }
 
 void SettingsPanel::resized()
 {
-    auto area = getLocalBounds().reduced (20, 16);
+    // 設定の箱の内側の余白は xl (デザイン仕様 2 章)。行の間は sm、まとまりの間は md
+    auto area = getLocalBounds().reduced (DesignTokens::Space::xl, DesignTokens::Space::lg);
     sectionLines.clear();
 
     const auto row = [&area] (juce::Component& label, juce::Component& control, juce::Component* unit, int controlWidth = 150)
@@ -350,7 +351,7 @@ void SettingsPanel::resized()
         control.setBounds (r.removeFromLeft (controlWidth));
         if (unit != nullptr)
             unit->setBounds (r.removeFromLeft (60));
-        area.removeFromTop (6);
+        area.removeFromTop (DesignTokens::Space::sm);
     };
 
     const auto section = [this, &area] (juce::Label& heading)
@@ -358,20 +359,20 @@ void SettingsPanel::resized()
         area.removeFromTop (12);
         sectionLines.push_back (area.getY());
         area.removeFromTop (12);
-        heading.setBounds (area.removeFromTop (30));
-        area.removeFromTop (6);
+        heading.setBounds (area.removeFromTop (DesignTokens::Size::controlMedium));
+        area.removeFromTop (DesignTokens::Space::sm);
     };
 
     //==== いちばん上: フィードバック ====
     // ボタンと補足は画面の真ん中に揃える
-    feedbackButton.setBounds (area.removeFromTop (36).withSizeKeepingCentre (360, 36));
+    feedbackButton.setBounds (area.removeFromTop (DesignTokens::Size::controlLarge).withSizeKeepingCentre (360, DesignTokens::Size::controlLarge));
     area.removeFromTop (4);
     feedbackNote.setBounds (area.removeFromTop (20));
-    area.removeFromTop (10);
+    area.removeFromTop (DesignTokens::Space::md);
 
     //==== 一般 ====
-    generalHeading.setBounds (area.removeFromTop (30));
-    area.removeFromTop (6);
+    generalHeading.setBounds (area.removeFromTop (DesignTokens::Size::controlMedium));
+    area.removeFromTop (DesignTokens::Space::sm);
     row (themeLabel, themeBox, nullptr, 230);
     row (textScaleLabel, textScaleBox, nullptr, 150);
     row (skipRow.label, skipRow.value, &skipRow.unit);
@@ -389,7 +390,7 @@ void SettingsPanel::resized()
     {
         auto r = area.removeFromTop (32);
         deathMetalToggle.setBounds (r.removeFromLeft (260));
-        logoTunerButton.setBounds (r.removeFromLeft (130));
+        logoTunerButton.setBounds (r.removeFromLeft (128));
     }
 
     //==== 詳細設定 ====
@@ -402,21 +403,21 @@ void SettingsPanel::resized()
     {
         auto r = area.removeFromTop (32);
         colourRow->label.setBounds (r.removeFromLeft (200));
-        colourRow->hex.setBounds (r.removeFromLeft (110));
+        colourRow->hex.setBounds (r.removeFromLeft (112));
         r.removeFromLeft (8);
         colourRow->swatch.setBounds (r.removeFromLeft (32));
         r.removeFromLeft (8);
-        colourRow->reset.setBounds (r.removeFromLeft (110));
-        area.removeFromTop (6);
+        colourRow->reset.setBounds (r.removeFromLeft (112));
+        area.removeFromTop (DesignTokens::Space::sm);
     }
-    colourError.setBounds (area.removeFromTop (22));
+    colourError.setBounds (area.removeFromTop (DesignTokens::Size::controlSmall));
 
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
     debugLogButton.setBounds (area.removeFromTop (32).removeFromLeft (300));
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
     gpuToggle.setBounds (area.removeFromTop (28).removeFromLeft (560));
 
-    area.removeFromTop (10);
+    area.removeFromTop (DesignTokens::Space::md);
     audioHeading.setBounds (area.removeFromTop (24));
     audioSelector.setBounds (area);
 }

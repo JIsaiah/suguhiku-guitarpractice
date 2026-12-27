@@ -93,22 +93,22 @@ public:
     {
         auto bounds = getLocalBounds();
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (bounds.toFloat(), 8.0f);
+        g.fillRoundedRectangle (bounds.toFloat(), (float) DesignTokens::Radius::md);
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (bounds.toFloat().reduced (0.5f), 8.0f, 1.0f);
+        g.drawRoundedRectangle (bounds.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
         if (audioMode)
         {
             g.setColour (findColour (juce::Label::textColourId));
             g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::display, juce::Font::bold)));
-            g.drawText (timeText, bounds.withSizeKeepingCentre (bounds.getWidth(), 90), juce::Justification::centred);
+            g.drawText (timeText, bounds.withSizeKeepingCentre (bounds.getWidth(), 88), juce::Justification::centred);
 
             g.setColour (findColour (ThemeColourIds::textMuted));
             g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::body)));
-            g.drawText ("ローカル音源: "_jp + audioName, bounds.withSizeKeepingCentre (bounds.getWidth() - 24, 30).translated (0, -70),
+            g.drawText ("ローカル音源: "_jp + audioName, bounds.withSizeKeepingCentre (bounds.getWidth() - 24, 32).translated (0, -70),
                         juce::Justification::centred, true);
             g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
-            g.drawText ("クリックで再生・停止"_jp, bounds.withSizeKeepingCentre (bounds.getWidth(), 30).translated (0, 70),
+            g.drawText ("クリックで再生・停止"_jp, bounds.withSizeKeepingCentre (bounds.getWidth(), 32).translated (0, 70),
                         juce::Justification::centred);
             return;
         }
@@ -139,7 +139,7 @@ public:
         g.setColour (findColour (juce::Label::textColourId));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::display, juce::Font::bold)));
         g.drawText ("小節 "_jp + juce::String (bar) + "   拍 "_jp + juce::String (beat),
-                    bounds.withSizeKeepingCentre (bounds.getWidth(), 90), juce::Justification::centred);
+                    bounds.withSizeKeepingCentre (bounds.getWidth(), 88), juce::Justification::centred);
     }
 
     // タブ譜が無いとき (音源はある): 真ん中に「＋ タブ譜を選択」を置くので、小節・拍は描かない (作者の指示 2026-12-16)
@@ -592,9 +592,10 @@ private:
         const auto accent = findColour (ThemeColourIds::accent);
 
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (area.expanded (6.0f, 0.0f), 6.0f);
+        const auto zoomBox = area.expanded ((float) DesignTokens::Space::sm, 0.0f);
+        g.fillRoundedRectangle (zoomBox, (float) DesignTokens::Radius::sm);
         g.setColour (accent.withAlpha (0.6f));
-        g.drawRoundedRectangle (area.expanded (6.0f, 0.0f).reduced (0.5f), 6.0f, 1.0f);
+        g.drawRoundedRectangle (zoomBox.reduced (0.5f), (float) DesignTokens::Radius::sm, 1.0f);
 
         const auto xAt = [&] (double seconds)
         {
@@ -825,7 +826,7 @@ private:
             if (isEnabled() && (highlighted || down))
             {
                 g.setColour (findColour (ThemeColourIds::listSelection).withMultipliedAlpha (down ? 1.0f : 0.6f));
-                g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 4.0f);
+                g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), (float) DesignTokens::Radius::sm);
             }
             g.setColour (findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
             g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption)));
@@ -850,9 +851,9 @@ public:
         for (const auto& card : cards)
         {
             g.setColour (findColour (ThemeColourIds::panel));
-            g.fillRoundedRectangle (card.toFloat(), 8.0f);
+            g.fillRoundedRectangle (card.toFloat(), (float) DesignTokens::Radius::md);
             g.setColour (findColour (ThemeColourIds::border));
-            g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 8.0f, 1.0f);
+            g.drawRoundedRectangle (card.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
         }
 
         g.setColour (findColour (ThemeColourIds::border));
@@ -898,7 +899,7 @@ public:
             g.drawImage (background, getLocalBounds().toFloat());
         AppLookAndFeel::fillScrim (g);
 
-        const auto card = getLocalBounds().withSizeKeepingCentre (150, 150).toFloat();   // 正方形 (作者の指示)
+        const auto card = getLocalBounds().withSizeKeepingCentre (152, 152).toFloat();   // 正方形 (作者の指示)
         g.setColour (findColour (ThemeColourIds::panel));
         g.fillRoundedRectangle (card, 10.0f);
         g.setColour (findColour (ThemeColourIds::border));
@@ -1262,20 +1263,20 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+        const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (findColour (ThemeColourIds::panel).withAlpha (0.94f));
-        g.fillRoundedRectangle (bounds, 18.0f);
+        g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::lg);
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (bounds, 18.0f, 1.5f);
+        g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::lg, 1.0f);
 
         g.setColour (findColour (ThemeColourIds::textMuted));
         g.setFont (AppLookAndFeel::scaled (juce::FontOptions (DesignTokens::FontSize::label)));
-        g.drawText ("クリックで閉じる"_jp, getLocalBounds().removeFromBottom (30), juce::Justification::centred);
+        g.drawText ("クリックで閉じる"_jp, getLocalBounds().removeFromBottom (DesignTokens::Size::controlMedium), juce::Justification::centred);
     }
 
     void resized() override
     {
-        dots.setBounds (getLocalBounds().reduced (36, 30).withTrimmedBottom (10));
+        dots.setBounds (getLocalBounds().reduced (DesignTokens::Space::xxl, DesignTokens::Space::xxl).withTrimmedBottom (DesignTokens::Space::sm));
     }
 
     void mouseUp (const juce::MouseEvent&) override

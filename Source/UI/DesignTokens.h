@@ -71,7 +71,7 @@ namespace DesignTokens
 
     namespace Font
     {
-        inline constexpr const char* ui = "Meiryo UI";
+        inline constexpr const char* ui = "IBM Plex Sans JP";
         inline constexpr const char* numeric = "Segoe UI";  // 等幅の数字で使う
     }
 
@@ -89,12 +89,14 @@ namespace DesignTokens
 
     namespace Space
     {
+        inline constexpr int xxs = 2;
         inline constexpr int xs = 4;
         inline constexpr int sm = 8;
         inline constexpr int md = 12;
         inline constexpr int lg = 16;
         inline constexpr int xl = 24;
         inline constexpr int xxl = 32;
+        inline constexpr int xxxl = 48;
     }
 
     namespace Radius
@@ -106,6 +108,9 @@ namespace DesignTokens
 
     namespace Size
     {
+        inline constexpr int controlSmall = 24;
+        inline constexpr int controlMedium = 32;
+        inline constexpr int controlLarge = 40;
         inline constexpr int buttonHeight = 40;
         inline constexpr int largeButtonHeight = 56;
         inline constexpr int cardMinWidth = 260;

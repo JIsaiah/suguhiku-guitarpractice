@@ -4,12 +4,24 @@
 
 | パス | 内容 |
 | --- | --- |
+| `デザイン仕様.md` | **画面の作り方の決まり**（Fluent 2 が主軸）。どの値をどこに使うか。画面を作る・直すときは、これに従う |
+| `check_design.py` | 画面のコードが仕様に合っているかを調べ、`generated/design-check.md` に食い違いの一覧を書く |
 | `tokens.json` | **デザイントークンの正本**。色・文字・余白・角の丸み・影・動き。テーマ（`light`、`dark`）ごとの色 |
 | `generate_tokens.py` | `tokens.json` から下の3つを作るスクリプト |
 | `generated/tokens.css` | CSS の変数（試作の HTML と、アプリの YouTube のページが読む） |
 | `generated/contrast.md` | 文字と背景のコントラスト比の一覧 |
 | `../Source/UI/DesignTokens.h` | C++ の定数（JUCE の画面が使う） |
 | `prototype/` | 4画面の HTML の試作（Impeccable で見た目を決める対象） |
+
+## 仕様に合っているか調べる
+
+```powershell
+python design/check_design.py           # 一覧を generated/design-check.md に書く
+python design/check_design.py --strict  # 1 件でもあれば終了コード 1
+```
+
+- 許す値は `tokens.json` から読みます（スケールを変えれば、調べる値も変わります）
+- わざと外れた値を使う行は、行の終わりに `// design-ok: 理由` と書くと数えません
 
 ## トークンを変えたとき
 

@@ -512,7 +512,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     offsetLabel.setTooltip ("メトロノームとタブ譜を、音源に対してずらします"_jp);
     tapButton.setFixedText (FixedTextId::Tap, "TAP");
     // 作者の画像 (2026-12-25): 小さな TAP。見た目は 34×20、押せる所は行の高さのまま
-    tapButton.getProperties().set ("visualWidth", 34);
+    tapButton.getProperties().set ("visualWidth", 32);
     tapButton.getProperties().set ("visualHeight", 20);
     tapButton.getProperties().set ("fontHeight", DesignTokens::FontSize::caption);
     tapButton.setTooltip ("曲に合わせて数回押すと、BPM になります (Enter キーでも押せます)"_jp);
@@ -3494,9 +3494,7 @@ void SessionScreen::selectTab (int index, bool fromUser)
         const auto slot = currentPartPreset();
         if (slot > 0 && ! session.toneSlots[(size_t) slot - 1].isEmpty())
             applyPreset (slot);
-
-        setStatus ("「"_jp + tabName (index) + "」のタブにしました"_jp
-                   + (slot > 0 ? " (プリセット "_jp + juce::String (slot) + ")" : juce::String()));
+        // 右上に「○○のタブにしました」は出さない (作者の指示 2026-12-27。タブの塗りで分かる)
     }
 
     // 最後に選んだタブを覚える (次に開いたとき、そのタブから始める)。
@@ -4775,7 +4773,7 @@ void SessionScreen::lookAndFeelChanged()
 // 案内の文字 (読み込めないときなど) は、黒の上で読める明るいグレー
 void SessionScreen::applyVideoBackground()
 {
-    youtube.setBackground (juce::Colours::black, juce::Colour (0xff9a9fa6));
+    youtube.setBackground (juce::Colours::black, juce::Colour (0xff9a9fa6));   // design-ok: 動画のまわりはどのテーマでも黒 (作者の指示)。文字は黒の上で読めるグレー
 }
 
 void SessionScreen::toggleSidePanel()
@@ -4813,16 +4811,16 @@ void SessionScreen::paint (juce::Graphics& g)
     for (const auto& card : sideCards)
     {
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (card.toFloat(), 8.0f);
+        g.fillRoundedRectangle (card.toFloat(), (float) DesignTokens::Radius::md);
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 8.0f, 1.0f);
+        g.drawRoundedRectangle (card.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
     }
 
     // 再生バーの面 (タブ譜の下の帯)
     g.setColour (findColour (ThemeColourIds::panel));
-    g.fillRoundedRectangle (timelinePanel.toFloat(), 8.0f);
+    g.fillRoundedRectangle (timelinePanel.toFloat(), (float) DesignTokens::Radius::md);
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (timelinePanel.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (timelinePanel.toFloat().reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 下の再生操作の帯と、グループの区切り線
     const auto bottom = bottomBarArea.toFloat();
@@ -5004,7 +5002,7 @@ void SessionScreen::resized()
         bottomBarArea = area.removeFromBottom (bottomBarHeight);
         area.removeFromBottom (12);
     }
-    auto bottom = bottomBarArea.reduced (14, 8);
+    auto bottom = bottomBarArea.reduced (DesignTokens::Space::md, DesignTokens::Space::sm);   // カードの内側の余白 (デザイン仕様 2 章)
     bottomDividers.clear();
 
     const auto place = [] (juce::Rectangle<int>& row, juce::Component& c, int width)
@@ -5018,7 +5016,7 @@ void SessionScreen::resized()
     {
         auto g = row.removeFromLeft (width);
         heading.setBounds (g.removeFromTop (20));
-        g.removeFromTop (2);
+        g.removeFromTop (DesignTokens::Space::xxs);
 
         if (divider)
         {
@@ -5148,7 +5146,10 @@ void SessionScreen::resized()
         auto bar = area.removeFromRight (24);   // 「>」が読める幅 (ボタンの左右の余白を引いても文字が入る)
         sidePanelButton.setVisible (true);
         splitter.setBounds (bar);
-        sidePanelButton.setBounds (bar.withSizeKeepingCentre (14, 64));   // 細く: 左の枠・右のカードにくっつかない (作者の指示 2026-12-25)
+        // 見た目は 14×64 (細く: 左の枠・右のカードにくっつかない。作者の指示 2026-12-25)。押せる範囲は境目の幅いっぱい (24) × 64
+        sidePanelButton.setBounds (bar.withSizeKeepingCentre (bar.getWidth(), 64));
+        sidePanelButton.getProperties().set ("visualWidth", 14);   // design-ok: 作者の指示の大きさ (境目の 24 に収まる細さ)
+        sidePanelButton.getProperties().set ("fontHeight", 12.0f);   // ▶ の印は 10 の 120% (作者の指示 2026-12-27。文字ではなく印なので、文字の段の外)
         // 境目の線は、ボタンの上下 12px をあけて描く (作者の指示 2026-12-25)
         constexpr int buttonGapY = 12;
         const auto buttonY = sidePanelButton.getY() - bar.getY();
@@ -5171,12 +5172,12 @@ void SessionScreen::resized()
         constexpr int headingHeight = 24, rowHeight = 32;
         // 音色 (作者のレイアウト): 見出し、音色のボタン、区切り線、名前 (NAM のモデル。VST はカードの中)、プリセット
         constexpr int toneButtonHeight = 44, toneDividerHeight = 17, toneNameHeight = 26, presetRowHeight = 34;
-        const int toneHeight = 20 + 6 + toneButtonHeight + toneDividerHeight + (showPlugin ? 0 : toneNameHeight) + 8 + presetRowHeight;
+        const int toneHeight = 20 + DesignTokens::Space::sm + toneButtonHeight + toneDividerHeight + (showPlugin ? 0 : toneNameHeight) + 8 + presetRowHeight;
         const int tabRows = (int) midiRowTabs.size();   // タブ譜の音 (MIDI) の行
         const int mixerHeight = headingHeight + (3 + tabRows) * rowHeight;
         tabRowsShown = tabRows;
         constexpr int tempoHeight = headingHeight + 3 * rowHeight + 2 * 4;   // BPM・タブ譜だけ・拍の位置
-        const int sourceExtra = headingHeight + 30 + (hasSource() ? 0 : 40);   // 開始・終了位置は再生バーの右クリックで決める (作者の指示)
+        const int sourceExtra = headingHeight + DesignTokens::Size::controlMedium + (hasSource() ? 0 : 40);   // 開始・終了位置は再生バーの右クリックで決める (作者の指示)
         constexpr int cardChrome = 16 + 8;   // カードの内側の余白と、カードの間
         constexpr int labelWidth = 100;      // 行の名前の列 (字下げを含む)。狭くして、スライダーを長くする
         constexpr int labelIndent = 16;      // 行の名前を見出しより右へ (作者の画像 2026-12-25)
@@ -5200,8 +5201,8 @@ void SessionScreen::resized()
         const auto sourceClip = source.expanded (12, 8);
         const auto sourceOpen = fold > 0.0;
         auto sourceHeadingRow = source.removeFromTop (20);
-        // 押せる範囲は 40×30 (見た目は 32×22。visualWidth / visualHeight)。右端と高さの真ん中は前と同じ
-        videoCollapseButton.setBounds (sourceHeadingRow.removeFromRight (32).withSizeKeepingCentre (40, 30));
+        // 押せる範囲は 40×28 (見た目は 32×22。visualWidth / visualHeight)。右端と高さの真ん中は前と同じ
+        videoCollapseButton.setBounds (sourceHeadingRow.removeFromRight (32).withSizeKeepingCentre (40, 28));
         // 見出し (「音源」か「タブ譜」) は文字の幅だけ。そのすぐ右に、入れ替えと「タブ譜を選択」のアイコン (作者の指示)。
         // アイコンの押せる範囲は 28×28 (見出しの行より少し高い)
         const auto headingWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (sourceHeading.getFont(), sourceHeading.getText())
@@ -5224,16 +5225,16 @@ void SessionScreen::resized()
 
         if (hasSource())
         {
-            auto row = source.removeFromTop (30).withTrimmedTop (4);
-            sourceRemoveButton.setBounds (row.removeFromRight (26));
+            auto row = source.removeFromTop (DesignTokens::Size::controlMedium).withTrimmedTop (DesignTokens::Space::xs);
+            sourceRemoveButton.setBounds (row.removeFromRight (DesignTokens::Size::controlSmall));
             sourceInfoLabel.setBounds (row);
         }
         else
         {
             // 音源が無いとき: 動画の下に「ファイルを選ぶ…」「YouTube の URL を貼り付け」
             // (前は else が下の for の中の if に付いてしまい、ボタンの場所が決まっていなかった)
-            source.removeFromTop (8);
-            auto row = source.removeFromTop (34);
+            source.removeFromTop (DesignTokens::Space::sm);
+            auto row = source.removeFromTop (DesignTokens::Size::controlMedium);
             chooseFileButton.setBounds (row.removeFromLeft ((row.getWidth() - 8) / 2));
             row.removeFromLeft (8);
             pasteUrlButton.setBounds (row);
@@ -5276,9 +5277,9 @@ void SessionScreen::resized()
             const auto pluginHeight = showPlugin ? pluginCard.getPreferredHeight() : 0;
             auto tone = contentCard (toneHeight + pluginHeight);
             auto toneHeadingRow = tone.removeFromTop (20);
-            toneDetailButton.setBounds (toneHeadingRow.removeFromRight (40).withSizeKeepingCentre (40, 30));   // 歯車が「…」にならない幅
+            toneDetailButton.setBounds (toneHeadingRow.removeFromRight (40).withSizeKeepingCentre (40, 28));   // 歯車が「…」にならない幅
             toneHeading.setBounds (toneHeadingRow);
-            tone.removeFromTop (6);
+            tone.removeFromTop (DesignTokens::Space::sm);
 
             auto toneRow = tone.removeFromTop (toneButtonHeight);
             constexpr int toneGap = 8;
@@ -5355,7 +5356,7 @@ void SessionScreen::resized()
 
             auto bpmRow = tempo.removeFromTop (rowHeight);
             bpmLabel.setBounds (bpmRow.removeFromLeft (labelWidth).withTrimmedLeft (labelIndent));
-            tapButton.setBounds (bpmRow.removeFromRight (46).withTrimmedLeft (6));   // 見た目は 34×20 (visualWidth/Height)
+            tapButton.setBounds (bpmRow.removeFromRight (48).withTrimmedLeft (DesignTokens::Space::sm));   // 見た目は 32×20 (visualWidth/Height)
             bpmSlider.setBounds (bpmRow);
 
             for (auto [label, control] : { std::pair<juce::Label*, OffsetControl*> { &scoreOffsetLabel, &scoreOffsetControl },
@@ -5425,6 +5426,8 @@ void SessionScreen::resized()
         sidePanelButton.setVisible (true);
         const juce::Rectangle<int> rightMargin (getWidth() - hiddenPanelMargin, area.getY(), hiddenPanelMargin, area.getHeight());
         sidePanelButton.setBounds (rightMargin.withSizeKeepingCentre (24, 64));
+        sidePanelButton.getProperties().remove ("visualWidth");   // 右の余白では見た目も 24 のまま
+        sidePanelButton.getProperties().remove ("fontHeight");
     }
 
     //==== 左: タブ譜のタブ、タブ譜、再生位置バー ====
@@ -5444,8 +5447,8 @@ void SessionScreen::resized()
         {
             if (! c.isVisible())
                 return;
-            c.setBounds (scoreHeader.removeFromRight (width).withSizeKeepingCentre (width, 30));
-            scoreHeader.removeFromRight (4);
+            c.setBounds (scoreHeader.removeFromRight (width).withSizeKeepingCentre (width, DesignTokens::Size::controlMedium));
+            scoreHeader.removeFromRight (DesignTokens::Space::xs);
         };
         // 「タブ譜を選択」「動画と入れ替え」は、右の音源のカードの見出しの隣のアイコンに移した (作者の指示 2026-12-16)
         placeRight (equalBarsButton, 34);
@@ -5479,7 +5482,7 @@ void SessionScreen::resized()
 
     // 再生バーは面 (帯) の中に置く
     timelinePanel = area.removeFromBottom (56);
-    timeline.setBounds (timelinePanel.reduced (10, 6));
+    timeline.setBounds (timelinePanel.reduced (DesignTokens::Space::md, DesignTokens::Space::xs));
     area.removeFromBottom (8);
     scoreView.setBounds (area);
     updateEmptyPrompt();

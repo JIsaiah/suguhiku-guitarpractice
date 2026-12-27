@@ -70,4 +70,4 @@ Release ビルドをして、`dist\suguhiku-v<版>-windows-x64.zip` を作りま
 | `Source/TimingLog` | 起動・画面遷移の時間の記録 |
 | `Resources/Web/` | YouTube のプレイヤーのページ (実行ファイルに埋め込み、`https://juce.backend/` で開く) |
 | `design/` | デザイントークンと HTML の試作 (`design/README.md`) |
-| `Resources/Fonts/` | Dela Gothic One (SIL Open Font License。`OFL.txt`)。実行ファイルに埋め込む |
+| `Resources/Fonts/` | ふだんの文字の IBM Plex Sans JP（Regular と Bold。`IBMPlexSansJP-OFL.txt`。書体名「Plex」は Reserved Font Name なので、書体を作り変えたら別の名前にする）と、デスメタルモードの Dela Gothic One（`OFL.txt`）。どちらも SIL Open Font License。実行ファイルに埋め込む |

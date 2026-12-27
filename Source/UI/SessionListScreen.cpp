@@ -853,7 +853,7 @@ void SessionListScreen::paint (juce::Graphics& g)
     {
         const auto bar = tabBar.toFloat();
         g.setColour (findColour (ThemeColourIds::panel));
-        g.fillRoundedRectangle (bar, 8.0f);
+        g.fillRoundedRectangle (bar, (float) DesignTokens::Radius::md);
         g.setColour (findColour (ThemeColourIds::border));
         g.fillRect (juce::Rectangle<float> (bar.getCentreX() - 0.5f, bar.getY() + 12.0f, 1.0f, bar.getHeight() - 24.0f));
 
@@ -870,13 +870,13 @@ void SessionListScreen::paint (juce::Graphics& g)
             if (amount >= 0.998f)
             {
                 g.setColour (fill);
-                g.fillRoundedRectangle (area, 8.0f);
+                g.fillRoundedRectangle (area, (float) DesignTokens::Radius::md);
                 return;
             }
 
             juce::Graphics::ScopedSaveState state (g);
             juce::Path clip;
-            clip.addRoundedRectangle (area, 8.0f);
+            clip.addRoundedRectangle (area, (float) DesignTokens::Radius::md);
             g.reduceClipRegion (clip);   // ぼかしが帯の半分の外に出ないように
 
             const auto eased = 1.0f - (1.0f - amount) * (1.0f - amount);
@@ -890,7 +890,7 @@ void SessionListScreen::paint (juce::Graphics& g)
             for (int i = layers; i >= 1; --i)
             {
                 const auto grow = feather * (float) i / (float) layers;
-                g.fillRoundedRectangle (core.expanded (grow), 8.0f + grow);
+                g.fillRoundedRectangle (core.expanded (grow), (float) DesignTokens::Radius::md + grow);
             }
         };
 
@@ -898,7 +898,7 @@ void SessionListScreen::paint (juce::Graphics& g)
         paintFill (bar.withWidth (half).withX (bar.getX() + half), tabHighlight);
 
         g.setColour (findColour (ThemeColourIds::border));
-        g.drawRoundedRectangle (bar.reduced (0.5f), 8.0f, 1.0f);
+        g.drawRoundedRectangle (bar.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
     }
 
     if (currentTab != Tab::sessions)
@@ -907,9 +907,9 @@ void SessionListScreen::paint (juce::Graphics& g)
     // 一覧の枠 (見出し・一覧・「＋」を囲む面)。フォルダの枠 (SessionFolderList) と同じ見た目
     const auto panel = listPanel.toFloat();
     g.setColour (findColour (ThemeColourIds::panel));
-    g.fillRoundedRectangle (panel, 8.0f);
+    g.fillRoundedRectangle (panel, (float) DesignTokens::Radius::md);
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (panel.reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (panel.reduced (0.5f), (float) DesignTokens::Radius::md, 1.0f);
 
     // 列の見出し (行と同じ位置に)。並び替えられる列は「↓↑」、今の並びの列は向き (↓ 新しい・大きい順、↑ 古い・A から) を色で
     const auto columns = layoutColumns (listBox.getVisibleRowWidth(), headerArea.getHeight());
@@ -945,7 +945,7 @@ void SessionListScreen::paint (juce::Graphics& g)
         g.drawText (title, area.removeFromLeft (titleWidth), juce::Justification::centredLeft, false);
 
         if (icon != nullptr)
-            Icons::draw (g, icon, area.withTrimmedLeft (3).toFloat().withSizeKeepingCentre ((float) iconSize, (float) iconSize),
+            Icons::draw (g, icon, area.withTrimmedLeft (DesignTokens::Space::xs).toFloat().withSizeKeepingCentre ((float) iconSize, (float) iconSize),
                          key.has_value() && *key == sortKey ? findColour (ThemeColourIds::accent) : muted);
     };
     heading (columns.title, "曲名"_jp, SessionSort::Key::title, false);
@@ -1027,14 +1027,14 @@ void SessionListScreen::PanelResizer::paint (juce::Graphics& g)
     if (! isMouseOverOrDragging())
         return;
     g.setColour (findColour (ThemeColourIds::accent));
-    g.fillRoundedRectangle (getLocalBounds().toFloat().withSizeKeepingCentre (3.0f, (float) getHeight() - 16.0f), 1.5f);
+    g.fillRoundedRectangle (getLocalBounds().toFloat().withSizeKeepingCentre (4.0f, (float) getHeight() - 16.0f), 2.0f);
 }
 
 void SessionListScreen::resized()
 {
     // 作者のレイアウト: いちばん上に「セッション」「セットリスト」のタブ、その右に設定 (歯車の正方形のボタン)。
     // その下に左「フォルダー」の枠、右に一覧の枠 (どちらも見出しは枠の中の上、「＋」は枠の中の右下)
-    auto area = getLocalBounds().reduced (36, 20);
+    auto area = getLocalBounds().reduced (DesignTokens::Space::xxl, DesignTokens::Space::xl);
 
     auto tabs = area.removeFromTop (56);
     settingsButton.setBounds (tabs.removeFromRight (56));   // 正方形 (タブと同じ高さ)

@@ -276,9 +276,9 @@ void ToneDetailPanel::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
     g.setColour (findColour (ThemeColourIds::panel));
-    g.fillRoundedRectangle (bounds, 12.0f);
+    g.fillRoundedRectangle (bounds, (float) DesignTokens::Radius::lg);
     g.setColour (findColour (ThemeColourIds::border));
-    g.drawRoundedRectangle (bounds, 12.0f, 1.0f);
+    g.drawRoundedRectangle (bounds, (float) DesignTokens::Radius::lg, 1.0f);
 
     g.setColour (findColour (juce::Label::textColourId));
     g.setFont (font (DesignTokens::FontSize::subtitle, juce::Font::bold));
@@ -293,12 +293,12 @@ void ToneDetailPanel::paint (juce::Graphics& g)
         g.setFont (font (DesignTokens::FontSize::label));
         g.drawText (name, r.removeFromLeft (60), juce::Justification::centredLeft);
 
-        auto bar = r.toFloat().reduced (0.0f, 5.0f);
+        auto bar = r.toFloat().reduced (0.0f, (float) DesignTokens::Space::xs);
         g.setColour (findColour (ThemeColourIds::border));
         g.fillRoundedRectangle (bar, 3.0f);
 
         const auto proportion = juce::jlimit (0.0f, 1.0f, (levelDb - meterFloorDb) / -meterFloorDb);
-        const auto colour = clipped ? juce::Colours::red
+        const auto colour = clipped ? juce::Colours::red   // design-ok: 音割れの赤は、どのテーマでも同じ意味
                           : levelDb > -6.0f ? findColour (ThemeColourIds::accent)
                                             : findColour (ThemeColourIds::good);
         g.setColour (colour);
@@ -328,22 +328,22 @@ void ToneDetailPanel::resized()
         auto row = area.removeFromTop (rowHeight);
         label.setBounds (row.removeFromLeft (labelWidth));
         clear.setBounds (row.removeFromRight (buttonWidth).reduced (0, 2));
-        row.removeFromRight (6);
+        row.removeFromRight (DesignTokens::Space::sm);
         choose.setBounds (row.removeFromRight (buttonWidth).reduced (0, 2));
         row.removeFromRight (8);
         name.setBounds (row);
-        area.removeFromTop (6);
+        area.removeFromTop (DesignTokens::Space::sm);
     };
 
     fileRow (ampLabel, ampName, ampChooseButton, ampClearButton);
     fileRow (cabinetLabel, cabinetName, cabinetChooseButton, cabinetClearButton);
 
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
     auto inputRow = area.removeFromTop (rowHeight);
     inputLabel.setBounds (inputRow.removeFromLeft (labelWidth));
     inputSlider.setBounds (inputRow);
 
-    area.removeFromTop (6);
+    area.removeFromTop (DesignTokens::Space::sm);
     auto gateRow = area.removeFromTop (rowHeight);
     gateLabel.setBounds (gateRow.removeFromLeft (labelWidth));
     gateSlider.setBounds (gateRow);
@@ -357,7 +357,7 @@ void ToneDetailPanel::resized()
     audioSettingsButton.setBounds (buttons.removeFromLeft (160));
 
     area.removeFromBottom (8);
-    area.removeFromTop (10);
+    area.removeFromTop (DesignTokens::Space::md);
     deviceLabel.setBounds (area.removeFromBottom (64));
     statusLabel.setBounds (area);
 }
