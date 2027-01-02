@@ -67,6 +67,16 @@ void AppSettings::setFreePlayBigMetronome (bool big)
     file.setValue ("freePlayBigMetronome", big);   // ボタンを押したときだけ変わるので、知らせは出さない
 }
 
+bool AppSettings::getRecordMetronome() const
+{
+    return file.getBoolValue ("recordMetronome", true);
+}
+
+void AppSettings::setRecordMetronome (bool include)
+{
+    file.setValue ("recordMetronome", include);
+}
+
 bool AppSettings::getVideoCardCollapsed() const
 {
     return file.getBoolValue ("videoCardCollapsed", false);

@@ -21,6 +21,7 @@
 #include "Audio/NamTone.h"
 #include "UI/PluginToneCard.h"
 #include "Platform/WindowOwner.h"
+#include "Platform/ProcessAudioCapture.h"
 
 namespace
 {
@@ -348,6 +349,52 @@ juce::String DevAudioCheck::runMetronomeCheck (const juce::String& commandLine)
     engine.setMetronomeEnabled (false);
     engine.setSyncOffsetSeconds (0.0);
     report << "4. YouTube, metronome off: " << describe (renderClicks (engine, 2.0, youtube (10.0))) << "\n";
+
+    // 7. 録音: 単体のメトロノームを 1 秒録る。メトロノームを入れる・入れないの 2 通り。
+    //    入れたほうは音がある (ピークが 0 より大きい)、入れないほうは無音のはず。長さはどちらも約 1 秒
+    {
+        engine.clearExternalClock();   // 4. の YouTube の時計が動いたままだと、単体では鳴らない
+        engine.setMetronomeSolo (true);
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        for (const bool include : { true, false })
+        {
+            const auto file = folder.getChildFile (include ? "record-with-metronome.wav" : "record-without-metronome.wav");
+            juce::String error;
+            engine.setRecordMetronome (include);
+            if (! engine.startRecording (file, error))
+            {
+                report << "7. record: ERROR " << error << "\n";
+                continue;
+            }
+            const auto clicks = renderClicks (engine, 1.0).clickTimes.size();
+            const auto seconds = engine.getRecordedSeconds();
+            engine.stopRecording();
+
+            float peak = 0.0f;
+            double fileSeconds = 0.0;
+            if (std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
+            {
+                fileSeconds = (double) reader->lengthInSamples / reader->sampleRate;
+                juce::AudioBuffer<float> buffer ((int) reader->numChannels, (int) reader->lengthInSamples);
+                reader->read (&buffer, 0, (int) reader->lengthInSamples, 0, true, true);
+                peak = buffer.getMagnitude (0, buffer.getNumSamples());
+            }
+            report << "7. record (metronome " << (include ? "included" : "excluded") << "): engine " << juce::String (seconds, 3)
+                   << " s, file " << juce::String (fileSeconds, 3) << " s, peak " << juce::String (peak, 3)
+                   << " (clicks heard: " << clicks << ")\n";
+        }
+        engine.setMetronomeSolo (false);
+    }
+
+    // 8. WebView2 の音を受け取る仕組み (Windows のプロセスのループバック) が始められるか。
+    //    WebView2 はここでは動いていないので、このアプリ自身を相手にする (音は出ていないので、始められるかだけ)
+    {
+        ProcessAudioCapture capture (ProcessAudioCapture::currentProcessId(), 48000.0);
+        juce::String error;
+        const auto started = capture.start (error);
+        report << "8. process loopback capture: " << (started ? juce::String ("started") : "ERROR " + error) << "\n";
+    }
 
     folder.getChildFile ("metronome-check.txt").replaceWithText (report);
     return report;

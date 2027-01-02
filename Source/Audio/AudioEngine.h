@@ -9,6 +9,7 @@
 #include "NamTone.h"
 #include "NoiseGate.h"
 #include "PluginTone.h"
+#include "../Platform/ProcessAudioCapture.h"
 #include "../Model/TempoMap.h"
 
 // 音声処理の中心 (設計書 5.1)
@@ -187,6 +188,21 @@ public:
     };
     DeviceInfo getDeviceInfo() const;
 
+    //==== 録音 (作者の指示 2027-01-02。メッセージスレッドから呼ぶ) ====
+    // スピーカーに出している音 (ギター・音色・音源・メトロノーム) を、そのまま wavFile に書く (24 bit のステレオ)。
+    // 書くのは別のスレッド (recorderThread)。オーディオスレッドは、書く係のたまり場 (FIFO) に渡すだけ。
+    // YouTube・タブ譜の音は WebView2 が直接鳴らしていて、このエンジンを通らない。そこで WebView2 のプロセスの音を
+    // Windows から横取りして (ProcessAudioCapture)、録音にだけ足す (スピーカーには WebView2 が出しているので足さない)
+    bool startRecording (const juce::File& wavFile, juce::String& error);
+    // 録音に YouTube などの音を入れられているか (受け取りを始められなかったときは false。理由は webAudioError)
+    bool isRecordingWebAudio() const noexcept { return ! webCaptures.empty(); }
+    juce::String getWebAudioError() const { return webAudioError; }
+    void stopRecording();   // 書き終えてファイルを閉じる
+    bool isRecording() const noexcept { return recordingActive.load(); }
+    // メトロノームの音も録音に入れるか (録音中に変えてもよい)。スピーカーからはどちらでも鳴る
+    void setRecordMetronome (bool include) noexcept { recordMetronome.store (include); }
+    double getRecordedSeconds() const noexcept;
+
     //==== チューナー ====
     void setTunerActive (bool active) noexcept { tunerActive.store (active); }
     int readTunerInput (float* destination, int maxSamples) noexcept;  // UI スレッドから呼ぶ
@@ -343,6 +359,23 @@ private:
     // ギターの音を、まとめて (ブロックごとに) 処理するための場所。NAM はブロック単位で処理するため
     static constexpr int maxGuitarBlock = 16384;
     std::vector<float> guitarBuffer = std::vector<float> ((size_t) maxGuitarBlock, 0.0f);
+
+    // 録音。recorder はメッセージスレッドが作って消す。オーディオスレッドは activeRecorder を
+    // recorderLock を「取れたら」使う (取れなければそのブロックは書かない。待たない)
+    juce::TimeSliceThread recorderThread { "Recorder" };
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> recorder;
+    juce::SpinLock recorderLock;
+    juce::AudioFormatWriter::ThreadedWriter* activeRecorder = nullptr;
+    std::vector<std::unique_ptr<ProcessAudioCapture>> webCaptures;   // メッセージスレッドが作って消す
+    static constexpr int maxWebCaptures = 4;
+    std::array<ProcessAudioCapture*, maxWebCaptures> activeWebCaptures {};   // recorderLock で守る
+    int numActiveWebCaptures = 0;
+    juce::String webAudioError;
+    std::atomic<bool> recordingActive { false }, recordMetronome { true };
+    std::atomic<juce::int64> recordedSamples { 0 };
+    std::atomic<double> recordingSampleRate { 48000.0 };
+    std::vector<float> recordLeft = std::vector<float> ((size_t) maxGuitarBlock, 0.0f);
+    std::vector<float> recordRight = std::vector<float> ((size_t) maxGuitarBlock, 0.0f);
 
     // オーディオスレッドだけが触る
     double readPosition = 0.0;  // 音源のサンプル位置

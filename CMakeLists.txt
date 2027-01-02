@@ -102,6 +102,7 @@ target_sources(GuitarPractice PRIVATE
     Source/Platform/CrashLog.cpp
     Source/Platform/MouseState.cpp
     Source/Platform/NetworkStatus.cpp
+    Source/Platform/ProcessAudioCapture.cpp
     Source/UI/RadialMenu.cpp
     Source/UI/DebugLogPanel.cpp
     Source/UI/SessionFolderList.cpp
@@ -129,6 +130,7 @@ target_sources(GuitarPractice PRIVATE
     Source/UI/Icons.cpp
     Source/UI/SetlistBar.cpp
     Source/UI/TunerPanel.cpp
+    Source/UI/RecordButton.cpp
     Source/Theme/ThemeManager.cpp
     Source/Theme/DeathMetalLookAndFeel.cpp
     Source/Theme/MetalLogo/MetalLogoGenerator.cpp
@@ -189,6 +191,7 @@ juce_add_binary_data(GuitarPracticeData
         "svg icons/wifi-disconnected-svgrepo-com.svg"
         "svg icons/metronome-svgrepo-com.svg"
         "svg icons/metronome-sync.svg"
+        "svg icons/record-svgrepo-com.svg"
         "svg icons/app-logo-1.svg")
 
 target_compile_definitions(GuitarPractice PRIVATE

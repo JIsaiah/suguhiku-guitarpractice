@@ -446,6 +446,18 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                         snap (glowDots, 760, 253, "metronome_glow" + juce::String (beat) + suffix);
                     }
 
+                    // 録音のボタン: ふだん・数えている (3)・録音中 (濃い・薄い)
+                    {
+                        struct State { int countdown; bool recording; float pulse; const char* name; };
+                        for (const auto& state : { State { 0, false, 1.0f, "record_idle" }, State { 3, false, 1.0f, "record_countdown" },
+                                                   State { 0, true, 1.0f, "record_on" }, State { 0, true, 0.0f, "record_on_dim" } })
+                        {
+                            RecordButton recordButton (engine, appSettings);
+                            recordButton.showStateForSnapshot (state.countdown, state.recording, state.pulse);
+                            snap (recordButton, 56, 56, state.name + suffix);
+                        }
+                    }
+
                     // 拍子の入力 (フリー演奏のカードの拍子を押したとき)
                     {
                         MeterInput meterInput;

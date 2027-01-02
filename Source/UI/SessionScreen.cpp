@@ -707,7 +707,7 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
              &sourceGainSlider, &guitarGainSlider, &metronomeGainSlider, &sourceMuteButton, &guitarMuteButton,
              &bpmLabel, &bpmSlider, &tapButton, &scoreOffsetLabel, &scoreOffsetControl, &offsetLabel, &offsetControl,
              &scoreStartButton,
-             &sideScroll, &tunerButton,
+             &sideScroll, &tunerButton, &recordButton,
              &playHeading, &speedHeading, &metronomeHeading, &loopHeading,
              &toStartButton, &rewindButton, &playButton, &forwardButton, &toEndButton, &speedSlider, &equalBarsButton,
              &metronomeButton, &metronomeSoloButton, &metronomeDots, &metronomeStartButton,
@@ -1705,6 +1705,21 @@ double SessionScreen::clampToLength (double seconds) const
     return length > 0.0 ? juce::jlimit (0.0, length, seconds) : juce::jmax (0.0, seconds);
 }
 
+double SessionScreen::clampToPlayRange (double seconds) const
+{
+    seconds = clampToLength (seconds);
+    const auto length = getLength();
+
+    if (session.loopEnabled && session.loopEndMs > session.loopStartMs)
+        return juce::jlimit (session.loopStartMs / 1000.0, session.loopEndMs / 1000.0, seconds);
+
+    const auto start = getPlayStart();
+    const auto end = getPlayEnd (length);
+    if (end > start)
+        return juce::jlimit (start, end, seconds);
+    return juce::jmax (start, seconds);
+}
+
 double SessionScreen::getScoreLengthSeconds() const
 {
     const auto& bars = scoreViewer.getBarStartBeats();
@@ -2518,7 +2533,7 @@ void SessionScreen::updatePlayButton()
 void SessionScreen::skip (double seconds)
 {
     if (sourceReady)
-        seekTo (clampToLength (getPosition() + seconds));
+        seekTo (clampToPlayRange (getPosition() + seconds));
 }
 
 // タブ譜モード: タブ譜を左の大きな枠に表示していて、タブ譜の小節が分かるとき
@@ -2541,7 +2556,7 @@ void SessionScreen::skipBars (int direction)
     if (direction < 0 && position - barStartSeconds (current) > 0.5)
         target = current;
 
-    seekTo (clampToLength (barStartSeconds (juce::jmax (0, target))));
+    seekTo (clampToPlayRange (barStartSeconds (juce::jmax (0, target))));
 }
 
 // 戻る・進むのボタンの文字を、今のモード (小節単位／秒単位) に合わせる
@@ -4958,6 +4973,8 @@ void SessionScreen::placeWebViews()
 
     if (isYouTube() && canShow && videoTargetVisible)
         youtube.placeOver (videoTarget, videoFillsWidth());   // 右のパネルを隠しているときは、ウィンドウの左右いっぱい
+    else if (isYouTube() && getParentComponent() != nullptr)
+        youtube.park();   // 隠しても再生できるよう、ウィンドウの外に置く (hide だと、一度も見えていないと再生しない)
     else
         youtube.hide();
     youtube.setPanelButtonShown (videoFillsWidth());
@@ -5021,6 +5038,8 @@ void SessionScreen::resized()
         saveButton.setBounds (top.removeFromRight (44));    // 正方形のアイコン (設定と同じ。作者の指示)
         top.removeFromRight (8);
         tunerButton.setBounds (top.removeFromRight (44));
+        top.removeFromRight (8);
+        recordButton.setBounds (top.removeFromRight (44));   // 音叉の左に録音 (作者の指示 2027-01-02)
         top.removeFromRight (12);
 
         // 曲名は文字の幅だけ取り、その右にアーティスト名。残りに状態 (「保存しました」など) を右寄せで出す

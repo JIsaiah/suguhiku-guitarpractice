@@ -20,6 +20,7 @@
 #include "PracticeViews.h"
 #include "TrackTabBar.h"
 #include "TunerPanel.h"
+#include "RecordButton.h"
 #include "ToneDetailPanel.h"
 #include "PluginToneCard.h"
 #include "RadialMenu.h"
@@ -205,6 +206,8 @@ private:
     bool isScoreOnly() const;
     bool isPdfOnly() const;   // 音源が無く、PDF のタブ譜だけ (下の帯のループは使えない。再生は PDF のスクロールの位置から)
     double clampToLength (double seconds) const;   // 0〜曲の長さに収める (長さが分からない PDF だけのときは 0 以上だけ)            // 音源が無く、タブ譜を読み込んである
+    // 戻る・進むの行き先を、開始・終了の位置 (決めていれば) の間に収める。ループがオンならループの間 (作者の指示 2027-01-02)
+    double clampToPlayRange (double seconds) const;
     double getScoreLengthSeconds() const;   // タブ譜の終わりの位置 (秒。ずらしを含む)
     void updateScoreOnly (double nowMs);   // タイマーから: 始まり・終わり・ループ・メトロノームの時計
     void pauseTransport();               // 再生を止める (音源・YouTube・タブ譜の時計のどれでも)
@@ -446,6 +449,7 @@ private:
 
     // 上部: チューナー
     IconButton tunerButton { Icons::tuner };   // チューナー (音叉のアイコン。作者の指示)
+    RecordButton recordButton { engine, settings };   // 音叉の左の録音 (作者の指示 2027-01-02。練習画面だけ。フリー演奏では出さない)
 
     // PDF のタブ譜のとき、タブの右に出す: タブ譜が流れる速さ (ミキサーと同じ形のスライダー。作者の指示)
     juce::Label pdfSpeedLabel;

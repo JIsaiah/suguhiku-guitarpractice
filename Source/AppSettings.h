@@ -100,6 +100,10 @@ public:
     // フリー演奏で、大きなメトロノームを左の大きな枠に出しているか (メトロノームのカードの入れ替えのボタン)
     bool getFreePlayBigMetronome() const;
     void setFreePlayBigMetronome (bool big);
+
+    // 録音にメトロノームの音も入れるか (録音のボタンの右クリックのメニュー)
+    bool getRecordMetronome() const;
+    void setRecordMetronome (bool include);
     void setGpuRendering (bool useGpu);
 
     // 選べる範囲

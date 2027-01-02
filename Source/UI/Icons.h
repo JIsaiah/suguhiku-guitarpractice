@@ -38,6 +38,7 @@ namespace Icons
     // メトロノーム (作者が置いた SVG 2026-12-27)。「曲に合わせる」はメトロノームとリンクを組み合わせたもの
     inline constexpr const char* metronome     = "metronome-svgrepo-com.svg";       // 単体 (メトロノームだけ)
     inline constexpr const char* metronomeSync = "metronome-sync.svg";              // 曲に合わせる
+    inline constexpr const char* record        = "record-svgrepo-com.svg";          // 録音 (作者が置いた SVG 2027-01-02)
 
     // area の中に、縦横比を保って真ん中に描く。見つからないファイルなら何も描かない
     void draw (juce::Graphics& g, const char* fileName, juce::Rectangle<float> area, juce::Colour colour);

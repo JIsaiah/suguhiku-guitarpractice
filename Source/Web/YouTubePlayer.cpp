@@ -27,7 +27,10 @@ void YouTubePlayer::prepare()
 
     // アプリからの命令 (evaluateJavascript) で再生を始められるように、自動再生の制限を外す。
     // WebView2 が作られる前に、この環境変数を設定しておく必要がある
-    _putenv_s ("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required");
+    // ウィンドウの外に置いた (park) ページを「隠れている」とみなさないよう、窓の重なりの計算も止める
+    _putenv_s ("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+               "--autoplay-policy=no-user-gesture-required --disable-features=CalculateNativeWinOcclusion"
+               " --disable-background-media-suspend");
 
     const auto userData = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                               .getChildFile ("GuitarPractice").getChildFile ("WebView2");
@@ -73,6 +76,14 @@ void YouTubePlayer::placeOver (juce::Component& target, bool fullWidth)
 void YouTubePlayer::hide()
 {
     setVisible (false);
+}
+
+void YouTubePlayer::park()
+{
+    prepare();
+    // 遠くの左上 (ウィンドウの外) に、ふつうの大きさで置く。YouTube のプレイヤーは 200x200 より小さいと再生しないので小さくしない
+    setBounds (-20000, -20000, 480, 270);
+    setVisible (true);
 }
 
 //==============================================================================

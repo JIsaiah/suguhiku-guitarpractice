@@ -64,6 +64,8 @@ AudioEngine::~AudioEngine()
     stopTimer();
     deviceManager.removeAudioCallback (this);
     deviceManager.closeAudioDevice();
+    stopRecording();   // 録音中に閉じたら、そこまでを書いて閉じる
+    recorderThread.stopThread (2000);
     loaderPool.removeAllJobs (true, 5000);
     for (auto* source : { ownedSource.get(), pendingSource.get() })
         if (source != nullptr)
@@ -965,6 +967,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
         sourceRight = source->buffer.getReadPointer (source->buffer.getNumChannels() > 1 ? 1 : 0);
     }
 
+    const bool recordingNow = recordingActive.load();
+    const bool recordClick = recordMetronome.load();
+    const int recordSamples = recordingNow ? juce::jmin (numSamples, maxGuitarBlock) : 0;
+
     double blockBeatClock = 0.0;   // ブロックの最後のサンプルでの、メトロノームの時計 (ビジュアライザーに渡す)
     bool blockClockRunning = false;
 
@@ -1050,6 +1056,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
         }
 
         const auto click = renderClick() * gainMetronome;
+
+        // 録音: メトロノームを入れないときは、足す前の音を書く
+        if (i < recordSamples)
+        {
+            recordLeft[(size_t) i]  = juce::jlimit (-1.0f, 1.0f, recordClick ? left + click : left);
+            recordRight[(size_t) i] = juce::jlimit (-1.0f, 1.0f, recordClick ? right + click : right);
+        }
+
         left += click;
         right += click;
 
@@ -1065,8 +1079,106 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
     beatClockSeconds.store (blockBeatClock);
     beatClockRunning.store (blockClockRunning);
 
+    if (recordSamples > 0)
+    {
+        const juce::SpinLock::ScopedTryLockType lock (recorderLock);
+        if (lock.isLocked() && activeRecorder != nullptr)
+        {
+            // YouTube・タブ譜の音 (WebView2 のプロセスから受け取ったもの) を足す
+            if (numActiveWebCaptures > 0)
+            {
+                for (int c = 0; c < numActiveWebCaptures; ++c)
+                    activeWebCaptures[(size_t) c]->addTo (recordLeft.data(), recordRight.data(), recordSamples);
+                juce::FloatVectorOperations::clip (recordLeft.data(), recordLeft.data(), -1.0f, 1.0f, recordSamples);
+                juce::FloatVectorOperations::clip (recordRight.data(), recordRight.data(), -1.0f, 1.0f, recordSamples);
+            }
+
+            const float* const channels[] { recordLeft.data(), recordRight.data() };
+            activeRecorder->write (channels, recordSamples);   // FIFO に写すだけ (いっぱいなら捨てる)
+            recordedSamples.fetch_add (recordSamples);
+        }
+    }
+
     if (source != nullptr)
         positionSeconds.store (readPosition / source->sampleRate);
+}
+
+bool AudioEngine::startRecording (const juce::File& wavFile, juce::String& error)
+{
+    stopRecording();
+
+    wavFile.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wavFile);
+    if (! static_cast<juce::FileOutputStream&> (*stream).openedOk())
+    {
+        error = "録音のファイルを作れませんでした: "_jp + wavFile.getFullPathName();
+        return false;
+    }
+
+    const auto sampleRate = deviceSampleRate.load();
+    juce::WavAudioFormat wav;
+    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                   .withSampleRate (sampleRate)
+                                                   .withNumChannels (2)
+                                                   .withBitsPerSample (24));
+    if (writer == nullptr)
+    {
+        error = "録音のファイルを作れませんでした (wav)"_jp;
+        return false;
+    }
+
+    if (! recorderThread.isThreadRunning())
+        recorderThread.startThread();
+
+    // FIFO は 1 秒分より多く取っておく (書く係が少し遅れても捨てないように)
+    recorder = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (writer.release(), recorderThread,
+                                                                          juce::jmax (65536, (int) sampleRate * 2));
+    recordingSampleRate.store (sampleRate);
+    recordedSamples.store (0);
+
+    // YouTube・タブ譜の音: WebView2 のプロセスごとに受け取りを始める (できなくても、録音はする)
+    webAudioError.clear();
+    for (const auto pid : ProcessAudioCapture::findWebViewProcesses())
+    {
+        if ((int) webCaptures.size() >= maxWebCaptures)
+            break;
+        auto capture = std::make_unique<ProcessAudioCapture> (pid, sampleRate);
+        juce::String captureError;
+        if (capture->start (captureError))
+            webCaptures.push_back (std::move (capture));
+        else
+            webAudioError = captureError;
+    }
+    if (webCaptures.empty() && webAudioError.isEmpty())
+        webAudioError = "WebView2 のプロセスが見つかりませんでした"_jp;
+
+    {
+        const juce::SpinLock::ScopedLockType lock (recorderLock);
+        activeRecorder = recorder.get();
+        numActiveWebCaptures = (int) webCaptures.size();
+        for (int c = 0; c < numActiveWebCaptures; ++c)
+            activeWebCaptures[(size_t) c] = webCaptures[(size_t) c].get();
+    }
+    recordingActive.store (true);
+    return true;
+}
+
+void AudioEngine::stopRecording()
+{
+    recordingActive.store (false);
+    {
+        // オーディオスレッドが書いている最中なら、終わるのを待ってから外す
+        const juce::SpinLock::ScopedLockType lock (recorderLock);
+        activeRecorder = nullptr;
+        numActiveWebCaptures = 0;
+    }
+    recorder.reset();
+    webCaptures.clear();   // 受け取りのスレッドを止める   // 残りを書いて、ファイルを閉じる (wav の頭に長さを書く)
+}
+
+double AudioEngine::getRecordedSeconds() const noexcept
+{
+    return (double) recordedSamples.load() / juce::jmax (1.0, recordingSampleRate.load());
 }
 
 void AudioEngine::pushTunerInput (const float* data, int numSamples) noexcept

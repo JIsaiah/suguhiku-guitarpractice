@@ -36,6 +36,10 @@ public:
     // (右のパネルを隠して動画を左右いっぱいに出すとき。作者の指示 2026-12-21)
     void placeOver (juce::Component& target, bool fullWidth = false);
     void hide();
+    // 見せないが、ページは「見えている」ままにする (ウィンドウの外に置く)。
+    // 一度も見えていないページでは、WebView2 (Chromium) が動画の再生を見えるまで待たせるため、
+    // 右のパネルを隠したまま開いたセッションで、再生を押しても音が出なかった (作者の指摘 2027-01-02)
+    void park();
 
     //==== 操作 (メッセージスレッドから) ====
     void load (const juce::String& videoId, double startSeconds);
