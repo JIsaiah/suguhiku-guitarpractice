@@ -63,9 +63,11 @@ SessionSetupScreen::SessionSetupScreen (ScoreViewer& reader)
     for (auto* button : { &sourceFileButton, &youtubeButton, &scoreFileButton, &scoreClearButton })
         addAndMakeVisible (button);
 
-    bpmSlider.setRange (40.0, 300.0, 1.0);
+    bpmSlider.setRange (Session::minBpm, Session::maxBpm, 1.0);
     bpmSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 28);
+    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 72, 32);
+    // 数字の欄も、曲名などの入力欄と同じ大きさの字にする (手入力できる所の見た目をそろえる。作者の指示 2027-01-02)
+    bpmSlider.getProperties().set ("valueFontHeight", DesignTokens::FontSize::body);
     bpmSlider.onValueChange = [this]
     {
         session.bpm = bpmSlider.getValue();

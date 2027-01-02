@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GuitarPractice VERSION 1.2.5 LANGUAGES C CXX)
+project(GuitarPractice VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -103,6 +103,7 @@ target_sources(GuitarPractice PRIVATE
     Source/Platform/MouseState.cpp
     Source/Platform/NetworkStatus.cpp
     Source/Platform/ProcessAudioCapture.cpp
+    Source/Platform/AudioExport.cpp
     Source/UI/RadialMenu.cpp
     Source/UI/DebugLogPanel.cpp
     Source/UI/SessionFolderList.cpp
@@ -131,6 +132,7 @@ target_sources(GuitarPractice PRIVATE
     Source/UI/SetlistBar.cpp
     Source/UI/TunerPanel.cpp
     Source/UI/RecordButton.cpp
+    Source/UI/RecordingSaveDialog.cpp
     Source/Theme/ThemeManager.cpp
     Source/Theme/DeathMetalLookAndFeel.cpp
     Source/Theme/MetalLogo/MetalLogoGenerator.cpp

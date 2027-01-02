@@ -20,7 +20,7 @@ public:
     // 行の中身 (番号・曲名・長さ・「ここから再生」) の左右の余白。区切り線 (24) より少し内側にする (作者の指示)。
     // マウスを乗せた行の塗り (highlightArea) は変えない
     static constexpr int contentInset = 36;
-    static constexpr float titleScale = 1.3f;   // 曲名の字の大きさ (body の何倍か。作者の指示 2026-12-27)
+    static constexpr float titleScale = 1.04f;   // 曲名の字の大きさ (body の何倍か。作者の指示 2026-12-27)
     int getPreferredHeight() const { return (int) setlist.entries.size() * rowHeight; }
 
     std::function<void (int entryIndex)> onPlay;

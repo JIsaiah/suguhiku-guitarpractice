@@ -709,6 +709,8 @@ public:
     std::function<void()> onEditFinished;   // 数値の入力を終えたとき (キー操作を練習画面に戻すため)
 
     static constexpr int minMs = -5000, maxMs = 5000;
+    // 中の文字 (「◀ -10 ms」「0 ms」「+10 ms ▶」) の大きさ。caption (12) の 1.4 倍にしたあと、2 割小さくした (1.4 × 0.8 = 1.12。作者の指示 2027-01-02)
+    static constexpr float textSize = DesignTokens::FontSize::caption * 1.12f;
 
     OffsetControl()
     {
@@ -724,9 +726,9 @@ public:
 
         valueLabel.setEditable (true, false, false);
         valueLabel.setJustificationType (juce::Justification::centred);
-        valueLabel.setFont (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption));   // 作者の画像 (2026-12-25): 小さい細字
+        valueLabel.setFont (AppLookAndFeel::numericFont (textSize));   // 細字。小さすぎたので 4 割大きく (作者の指示 2027-01-02)
         valueLabel.setTooltip ("クリックすると、数値 (ms) を入力できます"_jp);
-        valueLabel.setMouseCursor (juce::MouseCursor::IBeamCursor);
+        AppLookAndFeel::markAsTextInput (valueLabel);
         valueLabel.onEditorShow = [this]
         {
             if (auto* editor = valueLabel.getCurrentTextEditor())
@@ -830,7 +832,7 @@ private:
                 g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), (float) DesignTokens::Radius::sm);
             }
             g.setColour (findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
-            g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (DesignTokens::FontSize::caption)));
+            g.setFont (AppLookAndFeel::scaled (AppLookAndFeel::numericFont (textSize)));
             g.drawText (getButtonText(), getLocalBounds().reduced (4, 0), juce::Justification::centred, true);
         }
     };

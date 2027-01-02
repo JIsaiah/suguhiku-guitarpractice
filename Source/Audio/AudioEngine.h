@@ -203,6 +203,16 @@ public:
     void setRecordMetronome (bool include) noexcept { recordMetronome.store (include); }
     double getRecordedSeconds() const noexcept;
 
+    //==== 録音の試聴 (録音の保存の画面。メッセージスレッドから呼ぶ) ====
+    // 録った音をスピーカーに出す (録音には入らない)。buffer が nullptr なら外す。
+    // 再生は range の間だけで、終わりに来たら止まる (トリムの終わり)
+    void setPreviewAudio (std::shared_ptr<const juce::AudioBuffer<float>> buffer, double sampleRate);
+    void setPreviewPlaying (bool shouldPlay) noexcept { previewPlaying.store (shouldPlay); }
+    bool isPreviewPlaying() const noexcept { return previewPlaying.load(); }
+    void seekPreview (double seconds) noexcept { pendingPreviewSeek.store (juce::jmax (0.0, seconds)); previewPositionSeconds.store (juce::jmax (0.0, seconds)); }
+    double getPreviewPosition() const noexcept { return previewPositionSeconds.load(); }
+    void setPreviewRange (double startSeconds, double endSeconds) noexcept { previewStart.store (startSeconds); previewEnd.store (endSeconds); }
+
     //==== チューナー ====
     void setTunerActive (bool active) noexcept { tunerActive.store (active); }
     int readTunerInput (float* destination, int maxSamples) noexcept;  // UI スレッドから呼ぶ
@@ -376,6 +386,16 @@ private:
     std::atomic<double> recordingSampleRate { 48000.0 };
     std::vector<float> recordLeft = std::vector<float> ((size_t) maxGuitarBlock, 0.0f);
     std::vector<float> recordRight = std::vector<float> ((size_t) maxGuitarBlock, 0.0f);
+
+    // 録音の試聴。previewOwned はメッセージスレッドだけ、activePreview は previewLock で守る (オーディオスレッドは取れたら使う)
+    std::shared_ptr<const juce::AudioBuffer<float>> previewOwned;
+    const juce::AudioBuffer<float>* activePreview = nullptr;
+    double activePreviewRate = 48000.0;
+    juce::SpinLock previewLock;
+    std::atomic<bool> previewPlaying { false };
+    std::atomic<double> pendingPreviewSeek { -1.0 }, previewPositionSeconds { 0.0 };
+    std::atomic<double> previewStart { 0.0 }, previewEnd { 0.0 };
+    double previewReadPosition = 0.0;   // オーディオスレッドだけ (サンプル)
 
     // オーディオスレッドだけが触る
     double readPosition = 0.0;  // 音源のサンプル位置

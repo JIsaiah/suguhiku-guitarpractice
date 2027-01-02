@@ -41,6 +41,10 @@ void AppLookAndFeel::applyPalette (const Palette& p)
     setColour (juce::TextEditor::backgroundColourId, p.background);
     setColour (juce::TextEditor::outlineColourId, p.border);
     setColour (juce::TextEditor::focusedOutlineColourId, p.accent);
+    // ラベルを入力中 (クリックで出る入力欄) も、ほかの入力欄と同じ色
+    setColour (juce::Label::backgroundWhenEditingColourId, p.background);
+    setColour (juce::Label::outlineWhenEditingColourId, p.accent);
+    setColour (juce::Label::textWhenEditingColourId, p.text);
     setColour (juce::ComboBox::backgroundColourId, p.button);
     setColour (juce::ComboBox::outlineColourId, p.border);
     setColour (juce::ComboBox::arrowColourId, p.textMuted);
@@ -311,6 +315,39 @@ void AppLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int
 {
     g.setColour (editor.findColour (juce::TextEditor::backgroundColourId));
     g.fillRoundedRectangle (juce::Rectangle<int> (width, height).toFloat(), cornerRadius);
+}
+
+void AppLookAndFeel::markAsTextInput (juce::Label& label)
+{
+    label.setMouseCursor (juce::MouseCursor::IBeamCursor);
+    label.setRepaintsOnMouseActivity (true);   // マウスを乗せたときに枠の色を変える
+}
+
+juce::Label* AppLookAndFeel::createSliderTextBox (juce::Slider& slider)
+{
+    auto* label = LookAndFeel_V4::createSliderTextBox (slider);
+    // JUCE は入力欄の色を「スライダーの数字の背景 (透明) を不透明にしたもの」= 黒にしてしまうので外し、
+    // テーマの入力欄の色 (TextEditor の色) を使う
+    label->removeColour (juce::TextEditor::backgroundColourId);
+    label->removeColour (juce::TextEditor::outlineColourId);
+    markAsTextInput (*label);
+    return label;
+}
+
+void AppLookAndFeel::drawLabel (juce::Graphics& g, juce::Label& label)
+{
+    // クリック 1 回で入力できるラベルだけ (曲名のようにダブルクリックで変えるものは、ふつうの文字のまま)
+    if (label.isEditableOnSingleClick() && label.isEnabled() && ! label.isBeingEdited())
+    {
+        // 色はテーマ (LookAndFeel) のものを使う。JUCE の Label は自分の入力欄の色を透明にしてあるため
+        const auto box = label.getLocalBounds().toFloat().reduced (1.5f);
+        g.setColour (findColour (juce::TextEditor::backgroundColourId));
+        g.fillRoundedRectangle (box, cornerRadius);
+        g.setColour (label.isMouseOver (true) ? findColour (juce::TextEditor::focusedOutlineColourId)
+                                              : findColour (juce::TextEditor::outlineColourId));
+        g.drawRoundedRectangle (box, cornerRadius, 1.0f);
+    }
+    LookAndFeel_V4::drawLabel (g, label);
 }
 
 void AppLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)

@@ -22,6 +22,7 @@
 #include "UI/PluginToneCard.h"
 #include "Platform/WindowOwner.h"
 #include "Platform/ProcessAudioCapture.h"
+#include "Platform/AudioExport.h"
 
 namespace
 {
@@ -385,6 +386,38 @@ juce::String DevAudioCheck::runMetronomeCheck (const juce::String& commandLine)
                    << " (clicks heard: " << clicks << ")\n";
         }
         engine.setMetronomeSolo (false);
+    }
+
+    // 9. 録音の書き出し (保存の画面): 0.25〜0.75 秒に切って wav・mp3 に。96 kHz の mp3 は 48 kHz に変換される
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        for (const double rate : { 48000.0, 96000.0 })
+        {
+            juce::AudioBuffer<float> tone (2, (int) rate);   // 1 秒の 440 Hz
+            for (int i = 0; i < tone.getNumSamples(); ++i)
+                tone.setSample (0, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 440.0 * i / rate)),
+                tone.setSample (1, i, tone.getSample (0, i));
+            const auto start = (int) (rate * 0.25), length = (int) (rate * 0.5);
+            for (const auto* ext : { "wav", "mp3" })
+            {
+                const auto file = folder.getChildFile ("export-" + juce::String ((int) rate) + "." + ext);
+                juce::String error;
+                const bool ok = juce::String (ext) == "wav" ? AudioExport::writeWav (tone, start, length, rate, file, error)
+                                                           : AudioExport::writeMp3 (tone, start, length, rate, file, error);
+                report << "9. export " << (int) rate << " Hz ." << ext << ": ";
+                if (! ok) { report << "ERROR " << error << "\n"; continue; }
+                if (std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
+                {
+                    juce::AudioBuffer<float> back ((int) reader->numChannels, (int) reader->lengthInSamples);
+                    reader->read (&back, 0, (int) reader->lengthInSamples, 0, true, true);
+                    report << juce::String ((double) reader->lengthInSamples / reader->sampleRate, 3) << " s at " << reader->sampleRate
+                           << " Hz, peak " << juce::String (back.getMagnitude (0, back.getNumSamples()), 3)
+                           << ", " << file.getSize() << " bytes\n";
+                }
+                else report << "written (" << file.getSize() << " bytes) but could not read back\n";
+            }
+        }
     }
 
     // 8. WebView2 の音を受け取る仕組み (Windows のプロセスのループバック) が始められるか。

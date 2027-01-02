@@ -104,6 +104,11 @@ public:
     // 録音にメトロノームの音も入れるか (録音のボタンの右クリックのメニュー)
     bool getRecordMetronome() const;
     void setRecordMetronome (bool include);
+    // 録音の保存の画面で最後に選んだ保存先・形式 ("wav" / "mp3")。保存先が空なら「ダウンロード」
+    juce::String getRecordFolder() const;
+    void setRecordFolder (const juce::String& path);
+    juce::String getRecordFormat() const;
+    void setRecordFormat (const juce::String& format);
     void setGpuRendering (bool useGpu);
 
     // 選べる範囲

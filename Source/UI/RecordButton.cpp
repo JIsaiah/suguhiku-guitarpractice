@@ -3,6 +3,7 @@
 #include "../AppSettings.h"
 #include "../Audio/AudioEngine.h"
 #include "../Theme/Palette.h"
+#include "RecordingSaveDialog.h"
 
 namespace
 {
@@ -10,13 +11,6 @@ namespace
     constexpr float iconScaleToMatch = 0.5f;   // 練習画面の上の帯のほかのアイコン (setIconScale (0.5f)) と同じ
 
     const juce::Colour recordingRed (0xffe5484d);   // design-ok: 録音中の印は、テーマに関係なく赤 (作者の指示)
-
-    // 保存の画面は、ボタン (画面) が消えても開いたままにできるよう、ここで持つ
-    std::unique_ptr<juce::FileChooser>& saveChooser()
-    {
-        static std::unique_ptr<juce::FileChooser> chooser;
-        return chooser;
-    }
 
     juce::File temporaryRecordingFile()
     {
@@ -43,52 +37,20 @@ namespace
         return folder;
     }
 
-    // 録音したファイル (一時フォルダ) を、選んでもらった場所に移す。選ばなければ消す
-    void askWhereToSave (const juce::File& recorded)
+    // 録音したファイル (一時フォルダ) の保存: 保存の画面 (RecordingSaveDialog) を出す
+    void askWhereToSave (AudioEngine& engine, AppSettings& settings, const juce::File& recorded)
     {
         // アプリを閉じている途中: 画面を出せないので、ミュージックのフォルダーに保存する
         if (juce::MessageManager::getInstance()->hasStopMessageBeenSent())
         {
-            const auto target = defaultFolder().getNonexistentChildFile (defaultName().upToLastOccurrenceOf (".", false, false), ".wav", false);
+            const auto name = "録音 "_jp + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S");
+            const auto target = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getNonexistentChildFile (name, ".wav", false);
             const bool moved = recorded.moveFileTo (target) || (recorded.copyFileTo (target) && recorded.deleteFile());
             AppLog::write ((moved ? "録音を自動で保存した (アプリを閉じた): "_jp : "録音を保存できなかった: "_jp) + target.getFullPathName());
             return;
         }
 
-        if (saveChooser() != nullptr)
-            return;   // もう聞いている (ほとんど起きない)
-
-        const auto name = defaultName();
-        const auto folder = defaultFolder();
-
-        saveChooser() = std::make_unique<juce::FileChooser> ("録音を保存"_jp, folder.getChildFile (name), "*.wav");
-        saveChooser()->launchAsync (juce::FileBrowserComponent::saveMode
-                                        | juce::FileBrowserComponent::canSelectFiles
-                                        | juce::FileBrowserComponent::warnAboutOverwriting,
-                                    [recorded] (const juce::FileChooser& chooser)
-        {
-            auto target = chooser.getResult();
-            if (target == juce::File())
-            {
-                recorded.deleteFile();
-                AppLog::write ("録音: 保存しなかった (一時ファイルを消した)"_jp);
-            }
-            else
-            {
-                if (! target.hasFileExtension ("wav"))
-                    target = target.withFileExtension ("wav");
-                target.deleteFile();
-                const bool moved = recorded.moveFileTo (target) || (recorded.copyFileTo (target) && recorded.deleteFile());
-                AppLog::write ((moved ? "録音を保存した: "_jp : "録音を保存できなかった: "_jp) + target.getFullPathName());
-                if (! moved)
-                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "録音"_jp,
-                                                            "録音を保存できませんでした。\n録音は次の場所に残っています:\n"_jp
-                                                                + recorded.getFullPathName());
-            }
-
-            // launchAsync の中で自分を消さないよう、あとで消す
-            juce::MessageManager::callAsync ([] { saveChooser().reset(); });
-        });
+        RecordingSaveDialog::show (engine, settings, recorded);
     }
 }
 
@@ -155,9 +117,6 @@ void RecordButton::clicked()
         return;
     }
 
-    if (saveChooser() != nullptr)
-        return;   // 前の録音の保存先を選んでいる間は始めない
-
     const auto seconds = settings.getPreStartDelaySeconds();
     if (seconds <= 0)
     {
@@ -204,8 +163,10 @@ void RecordButton::stopAndSave()
     const auto file = currentTemporaryFile();
     currentTemporaryFile() = juce::File();
     AppLog::write ("録音をやめた (" + juce::String (seconds, 1) + " 秒)"_jp);
+    if (onStopped != nullptr)
+        onStopped();   // 練習画面: 再生を止める (保存の画面で試聴するため)
     if (file.existsAsFile())
-        askWhereToSave (file);
+        askWhereToSave (engine, settings, file);
 }
 
 void RecordButton::timerCallback()

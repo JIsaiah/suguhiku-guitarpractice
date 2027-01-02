@@ -149,7 +149,7 @@ struct Session
     // 動画モード (タブ譜の小節に合わせないとき) だけ効く。曲の最初の BPM は、BPM のつまみ
     struct BpmChange { int ms = 0; double bpm = 120.0; };
     std::vector<BpmChange> bpmChanges;
-    static constexpr double minBpm = 40.0, maxBpm = 300.0;   // BPM のつまみと同じ範囲
+    static constexpr double minBpm = 40.0, maxBpm = 400.0;   // BPM のつまみと同じ範囲
     // 変化を足す。同じ位置 (前後 0.2 秒) にあれば置き換える。位置の順に並べる
     static void addBpmChange (std::vector<BpmChange>& changes, BpmChange change);
     // position (ms) で効いている BPM (その位置より前で、いちばん後ろの変化。無ければ bpm)

@@ -77,6 +77,26 @@ void AppSettings::setRecordMetronome (bool include)
     file.setValue ("recordMetronome", include);
 }
 
+juce::String AppSettings::getRecordFolder() const
+{
+    return file.getValue ("recordFolder");
+}
+
+void AppSettings::setRecordFolder (const juce::String& path)
+{
+    file.setValue ("recordFolder", path);
+}
+
+juce::String AppSettings::getRecordFormat() const
+{
+    return file.getValue ("recordFormat", "wav") == "mp3" ? "mp3" : "wav";
+}
+
+void AppSettings::setRecordFormat (const juce::String& format)
+{
+    file.setValue ("recordFormat", format);
+}
+
 bool AppSettings::getVideoCardCollapsed() const
 {
     return file.getBoolValue ("videoCardCollapsed", false);

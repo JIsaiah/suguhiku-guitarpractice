@@ -9,6 +9,8 @@
 #include "Theme/MetalLogo/FixedTexts.h"
 #include "Theme/MetalLogo/MetalLogoGenerator.h"
 #include "UI/SessionListScreen.h"
+#include "UI/RecordingSaveDialog.h"
+#include "Platform/AudioExport.h"
 #include "UI/SessionScreen.h"
 #include "UI/SessionSetupScreen.h"
 #include "UI/SettingsPanel.h"
@@ -446,6 +448,12 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                         snap (glowDots, 760, 253, "metronome_glow" + juce::String (beat) + suffix);
                     }
 
+                    // テンポとずらしの枠 (真ん中の「0 ms」は入力欄の見た目)
+                    {
+                        OffsetControl offset;
+                        snap (offset, 280, 32, "offset_control" + suffix);
+                    }
+
                     // 録音のボタン: ふだん・数えている (3)・録音中 (濃い・薄い)
                     {
                         struct State { int countdown; bool recording; float pulse; const char* name; };
@@ -456,6 +464,28 @@ juce::String DevSnapshots::renderAll (const juce::File& folder)
                             recordButton.showStateForSnapshot (state.countdown, state.recording, state.pulse);
                             snap (recordButton, 56, 56, state.name + suffix);
                         }
+                    }
+
+                    // 録音の保存の画面 (試聴の位置・トリムを決めて)。録音の代わりに、強弱のある音を一時ファイルに書く
+                    {
+                        const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("snapshot-recording", ".wav", false);
+                        juce::AudioBuffer<float> fake (2, 48000 * 20);
+                        for (int i = 0; i < fake.getNumSamples(); ++i)
+                        {
+                            const auto t = i / 48000.0;
+                            const auto envelope = (float) (0.15 + 0.6 * std::abs (std::sin (t * 1.3)) * std::exp (-std::fmod (t, 0.5) * 6.0));
+                            fake.setSample (0, i, envelope * (float) std::sin (juce::MathConstants<double>::twoPi * 196.0 * t));
+                            fake.setSample (1, i, fake.getSample (0, i));
+                        }
+                        juce::String error;
+                        AudioExport::writeWav (fake, 0, fake.getNumSamples(), 48000.0, temp, error);
+                        {
+                            RecordingSaveDialog dialog (engine, appSettings, temp);
+                            dialog.setSize (1280, 800);
+                            dialog.setStateForSnapshot (7.4, 1.5, 17.0);
+                            snap (dialog, 1280, 800, "record_save" + suffix);
+                        }
+                        temp.deleteFile();
                     }
 
                     // 拍子の入力 (フリー演奏のカードの拍子を押したとき)

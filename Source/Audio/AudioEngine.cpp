@@ -1079,6 +1079,43 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
     beatClockSeconds.store (blockBeatClock);
     beatClockRunning.store (blockClockRunning);
 
+    // 録音の試聴 (保存の画面)。録音のあとに足すので、録音には入らない
+    {
+        const juce::SpinLock::ScopedTryLockType lock (previewLock);
+        if (lock.isLocked() && activePreview != nullptr)
+        {
+            const auto& preview = *activePreview;
+            const auto length = preview.getNumSamples();
+            if (const auto seekTo = pendingPreviewSeek.exchange (-1.0); seekTo >= 0.0)
+                previewReadPosition = seekTo * activePreviewRate;
+
+            if (previewPlaying.load() && length > 1)
+            {
+                const auto previewStep = activePreviewRate / sampleRate;
+                const auto end = juce::jlimit (0.0, (double) (length - 1), previewEnd.load() > 0.0 ? previewEnd.load() * activePreviewRate : (double) (length - 1));
+                const auto* pl = preview.getReadPointer (0);
+                const auto* pr = preview.getReadPointer (preview.getNumChannels() > 1 ? 1 : 0);
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    if (previewReadPosition >= end)
+                    {
+                        previewPlaying.store (false);   // トリムの終わりで止まる
+                        break;
+                    }
+                    const auto index = juce::jmax (0, (int) previewReadPosition);
+                    const auto frac = (float) (previewReadPosition - index);
+                    const auto l = pl[index] + frac * (pl[index + 1] - pl[index]);
+                    const auto r = pr[index] + frac * (pr[index + 1] - pr[index]);
+                    outLeft[i] = juce::jlimit (-1.0f, 1.0f, outLeft[i] + l);
+                    if (outRight != nullptr)
+                        outRight[i] = juce::jlimit (-1.0f, 1.0f, outRight[i] + r);
+                    previewReadPosition += previewStep;
+                }
+                previewPositionSeconds.store (previewReadPosition / activePreviewRate);
+            }
+        }
+    }
+
     if (recordSamples > 0)
     {
         const juce::SpinLock::ScopedTryLockType lock (recorderLock);
@@ -1174,6 +1211,20 @@ void AudioEngine::stopRecording()
     }
     recorder.reset();
     webCaptures.clear();   // 受け取りのスレッドを止める   // 残りを書いて、ファイルを閉じる (wav の頭に長さを書く)
+}
+
+void AudioEngine::setPreviewAudio (std::shared_ptr<const juce::AudioBuffer<float>> buffer, double sampleRate)
+{
+    previewPlaying.store (false);
+    {
+        const juce::SpinLock::ScopedLockType lock (previewLock);
+        activePreview = buffer.get();
+        activePreviewRate = juce::jmax (1.0, sampleRate);
+        previewReadPosition = 0.0;
+    }
+    previewOwned = std::move (buffer);   // 前のものは、ロックを外したあと (オーディオスレッドが使っていない) に消える
+    previewPositionSeconds.store (0.0);
+    pendingPreviewSeek.store (-1.0);
 }
 
 double AudioEngine::getRecordedSeconds() const noexcept

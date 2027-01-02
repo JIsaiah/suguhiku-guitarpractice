@@ -658,9 +658,10 @@ SessionScreen::SessionScreen (AudioEngine& e, SessionStore& s, ThemeManager& t, 
     loopEndButton.onClick = [this] { perform (Command::setLoopEnd); };
     loopButton.onClick = [this] { perform (Command::toggleLoop); };
     tunerButton.onClick = [this] { perform (Command::toggleTuner); };
+    recordButton.onStopped = [this] { if (isTransportPlaying()) pauseTransport(); };   // 保存の画面で試聴できるように止める
 
     setUpSlider (speedSlider, 50.0, 200.0, 1.0, session.speedPercent);
-    setUpSlider (bpmSlider, 40.0, 300.0, 1.0, session.bpm);
+    setUpSlider (bpmSlider, Session::minBpm, Session::maxBpm, 1.0, session.bpm);   // 最大 400 (作者の指示 2027-01-02)
     showAsPercent (speedSlider, 1.0);   // 「100%」の形で出す (作者のレイアウト)
     bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 24);
     // 作者の画像 (2026-12-25): BPM の数字は太く (大きさは本文と同じ。18 では大きすぎた。作者の指示 2026-12-25)
